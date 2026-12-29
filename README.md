@@ -1,3 +1,13 @@
+# aVIary Personal — Superseded
+
+**Use [official aVIary 0.1.23](https://github.com/CrumbleCode/aVIary/releases/tag/v0.1.23) or later.** This fork has served its purpose and is no longer maintained. The [original changes](https://github.com/braindancelive/aVIary/tree/personal-mod-library) and [PR #86](https://github.com/CrumbleCode/aVIary/pull/86) are available for reference.
+
+In the official app, open **My mods → Add a mod**. Paste a GitHub URL or drop a local `.zip`, `.asi`, `.dll` or `.luau` file. aVIary handles file placement and adds VISE or ViceHook when required. Only install third-party mods you trust.
+
+GitHub mods now live under **My mods**, with prereleases enabled individually. **Settings → Mod lists** is for shared lists. Automatic migration of this fork’s personal library has not been verified.
+
+---
+
 # aVIary
 
 A friendly mod manager for Windows: browse mods, install them with one click, switch them on and off, update and remove them cleanly. No folders, no READMEs, no DLLs to understand.
