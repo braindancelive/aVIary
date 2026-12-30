@@ -43,6 +43,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (!import.meta.env.DEV && import.meta.env.VITE_MODDER === '1') return
     const first = window.setTimeout(() => void run(false), FIRST_CHECK_MS)
     const every = window.setInterval(() => void run(false), EVERY_MS)
     return () => {

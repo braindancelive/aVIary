@@ -1,0 +1,5 @@
+Unofficial portable Windows x64 playtest based on CrumbleCode/aVIary 0.1.25. Close stock aVIary first. Extract separately. Uses the same profile by default. Back up your profile before trying. Requires WebView2. Unsigned.
+
+Open Modder directly below Settings. Force refresh checks one enabled GitHub source. Test builds uses the existing per-source preference. Watch rotates through selected repositories every three minutes while open and prefetches eligible updates. Review versions opens normal installation and rollback controls. No automatic installation. The GitHub releases link provides a manual fallback. Automatic stock app update checks are disabled in this build. Manual upstream updates can replace this fork.
+
+Test with a followed GitHub release. Compare installed and latest, enable Test builds, check both navigation and offline errors. Keep the game closed for installation.

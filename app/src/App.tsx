@@ -1,7 +1,8 @@
+import { Modder, useModder } from './screens/Modder'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Compass, Layers, Play, Search, Settings as SettingsIcon, ShieldOff, Star } from 'lucide-react'
+import { BookOpen, Code2, Compass, Layers, Play, Search, Settings as SettingsIcon, ShieldOff, Star } from 'lucide-react'
 import { api, toUiError } from './api'
 import { Loading } from './components/Visuals'
 import { ErrorBox } from './components/ErrorBox'
@@ -24,7 +25,7 @@ import { MyMods } from './screens/MyMods'
 import { Settings } from './screens/Settings'
 import { Wizard } from './screens/Wizard'
 
-type Tab = 'discover' | 'favorites' | 'mymods' | 'guides' | 'settings'
+type Tab = 'discover' | 'favorites' | 'mymods' | 'guides' | 'settings' | 'modder'
 type View = { name: Tab } | { name: 'mod'; key: string; from: Exclude<Tab, 'settings'> } | { name: 'addgame' }
 
 export default function App() {
@@ -167,12 +168,14 @@ function Shell() {
     )
   }
 
+  const dev = useModder(installed.data, catalog.data)
   const items: { id: Tab; icon: typeof Compass; count?: number; updates?: number }[] = [
     { id: 'discover', icon: Compass },
     { id: 'favorites', icon: Star, count: stars || undefined },
     { id: 'mymods', icon: Layers, count: mods.length || undefined, updates: updates || undefined },
     { id: 'guides', icon: BookOpen },
     { id: 'settings', icon: SettingsIcon },
+    { id: 'modder', icon: Code2, updates: dev.waiting || undefined },
   ]
 
   return (
@@ -192,7 +195,7 @@ function Shell() {
                   onClick={() => nav(id)}
                 >
                   <Icon size={18} />
-                  {t(`nav.${id}`)}
+                  {id === 'modder' ? 'Modder' : t(`nav.${id}`)}
                   {updates !== undefined ? (
                     <span className="nav-count update" title={t('mymods.updatesWaiting', { count: updates })}>
                       ↑{updates}
@@ -253,6 +256,7 @@ function Shell() {
             <Guides onOpen={(key) => setView({ name: 'mod', key, from: 'guides' })} onDiscover={() => nav('discover')} />
           )}
           {view.name === 'mod' && <ModPage key={view.key} modKey={view.key} onBack={() => nav(view.from)} />}
+          {view.name === 'modder' && <Modder dev={dev} open={(key) => setView({ name: 'mod', key, from: 'modder' })} />}
           {view.name === 'settings' && <Settings boot={boot} onAddGame={() => setView({ name: 'addgame' })} onAddMod={() => nav('mymods')} />}
         </main>
       </div>

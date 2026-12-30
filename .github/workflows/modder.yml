@@ -1,0 +1,39 @@
+name: Modder Edition
+on:
+  push:
+    branches: [modder-edition]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  portable:
+    runs-on: windows-2022
+    env:
+      VITE_MODDER: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - name: Desktop UI tests
+        working-directory: app
+        shell: bash
+        run: npm ci && npm test && npm run build
+      - run: cargo test --locked -p aviary-core
+      - run: cargo build --locked --release -p aviary-app --features tauri/custom-protocol
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir portable
+          Copy-Item target/release/aviary-app.exe portable/aVIary-Modder.exe
+          if (Test-Path target/release/WebView2Loader.dll) { Copy-Item target/release/WebView2Loader.dll portable/ }
+          Copy-Item LICENSE,MODDER.md portable/
+          Compress-Archive portable/* aVIary-Modder-Windows-x64.zip
+          $tag = "v0.1.25-modder.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          gh release create $tag aVIary-Modder-Windows-x64.zip --target $env:GITHUB_SHA --prerelease --title "aVIary Modder Edition $tag" --notes-file MODDER.md

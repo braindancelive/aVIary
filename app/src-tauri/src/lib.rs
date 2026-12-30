@@ -1332,6 +1332,49 @@ struct RepoLook {
 }
 
 #[tauri::command]
+async fn modder_refresh(app: AppState<'_>, id: String) -> Res<CatalogMod> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let _loading = lock(&app.catalog_load);
+        let (http, dirs, src, build, generation) = {
+            let s = lock(&app.session);
+            let src = s.config.sources.iter().find(|x| x.id == id && x.enabled
+                && matches!(&x.kind, SourceKind::Github { .. }))
+                .ok_or_else(|| aviary_core::Error::NotFound(id.clone()))?;
+            (s.engine.http.clone(), s.dirs.clone(), src.clone(),
+             s.config.active_install().map(|i| i.build_id.clone()),
+             app.catalog_generation.load(Ordering::SeqCst))
+        };
+        if !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) {
+            return Err("Invalid GitHub source identifier".to_string().into());
+        }
+        let marker = dirs.cache().join(format!("gh-{id}-releases.json.asked"));
+        match std::fs::remove_file(&marker) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.to_string().into()),
+        }
+        let found = look_up(http.as_ref(), &dirs, &src, build.as_deref())?;
+        if !marker.is_file() {
+            return Err("GitHub did not confirm the release list. Keeping cached versions.".to_string().into());
+        }
+        let mut slot = lock(&app.catalog);
+        if app.catalog_generation.load(Ordering::SeqCst) != generation {
+            return Err("Sources changed during refresh. Try again.".to_string().into());
+        }
+        if let Some(cat) = slot.as_mut() {
+            let c = Arc::make_mut(cat);
+            c.mods.retain(|m| m.source_id != id);
+            c.mods.push(found.clone());
+            let fits = c.builds.iter().map(|b| (b.id.clone(), aviary_core::compat::fit(c, &found, b))).collect();
+            c.mods.last_mut().unwrap().fit = fits;
+            c.problems.retain(|p| p.source_id != id);
+        }
+        Ok(found)
+    }).await
+}
+
+#[tauri::command]
 async fn look_up_repo(app: AppState<'_>, url: String) -> Res<RepoLook> {
     let app = app.inner().clone();
     blocking(move || {
@@ -1859,6 +1902,7 @@ pub fn run() {
             sources,
             add_source,
             set_source,
+            modder_refresh,
             look_up_repo,
             set_prereleases,
             look_at_file,
