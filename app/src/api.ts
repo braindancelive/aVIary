@@ -43,6 +43,8 @@ export interface ModEntry {
   description: Text
   how_to_use: Text
   images: string[]
+  integrations?: string[]
+  roadmap?: string
   claims: { files: string[]; hotkeys: string[] }
   requires: { id: string; min?: string }[]
   conflicts: string[]
@@ -507,4 +509,44 @@ export interface InstallList {
   /** The list as a share line, to read again after new sources were added. */
   code: string
   preview: ImportPreview
+}
+
+// Presentation only. Never change trust, requirements, builds or install sources.
+// Snapshot of braindancelive/vicebnb/aviary-listing.json at 6d8cd0f.
+const viceListing = {
+  "name": "ViceBnB",
+  "summary": "ViceBnB is here. Make passive income from your owned properties or find a great home to spend some time in. Supports multiple real estate mods.",
+  "integrations": [
+    "Leonida Local",
+    "Homestead",
+    "Vice Living",
+    "VI Interiors",
+    "147 More Homes"
+  ],
+  "images": [
+    "docs/screenshots/cover.png",
+    "docs/screenshots/phone.webp",
+    "docs/screenshots/explore.webp",
+    "docs/screenshots/area.webp",
+    "docs/screenshots/host.webp"
+  ],
+  "description": "Host properties you own through Leonida Local or Homestead. Vice Living shows your homes and pauses hosting on matched rentals. Find a stay through VI Interiors, with up to 179 homes when 147 More Homes is installed.",
+  "roadmap": "We’re working toward full support for Leonida Local, Homestead, Vice Living and VI Interiors, including 147 More Homes. The plan is for the ViceBnB bridge to keep one consistent property list across all supported mods. Buy, sell or rent a home in one app and the others will reflect the change, so the same home won’t appear for sale twice or take conflicting bookings."
+}
+
+export function withListingArt(catalog: Catalog): Catalog {
+  return { ...catalog, mods: catalog.mods.map(mod => {
+    const e = mod.entry
+    if (mod.source_id === 'official' || e.homepage.toLowerCase().replace(/\/$/, '') !== 'https://github.com/braindancelive/vicebnb'
+      || e.author.toLowerCase() !== 'braindancelive' || e.id !== 'vicebnb') return mod
+    return { ...mod, entry: {
+      ...e,
+      name: viceListing.name,
+      summary: { en: viceListing.summary },
+      description: { en: viceListing.description },
+      images: viceListing.images.map(file => 'https://raw.githubusercontent.com/braindancelive/vicebnb/main/' + file),
+      integrations: viceListing.integrations,
+      roadmap: viceListing.roadmap,
+    } }
+  }) }
 }

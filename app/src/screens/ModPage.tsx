@@ -88,6 +88,12 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
             t('addmod.fromFile')
           )}
         </p>
+        {e.integrations && (
+          <div className="badges">
+            <span className="muted">Optional integrations</span>
+            {e.integrations.map(name => <span className="badge plain" key={name}>{name}</span>)}
+          </div>
+        )}
         <TrustBadges mod={mod} buildId={installed.data?.build_id} build={build} />
         {mod.source_id === 'official' && <CommunityChip modId={e.id} buildId={installed.data?.build_id} build={build} />}
         {fit.fit === 'likely' && <p className="fit-note">{t('fit.likelyHelp', { via: fit.via, build })}</p>}
@@ -202,6 +208,12 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
           {tr(e.description, lang) && (
             <section className="panel">
               <p className="pre">{plain(tr(e.description, lang))}</p>
+            </section>
+          )}
+          {e.roadmap && (
+            <section className="panel">
+              <h2>Planned features</h2>
+              <p>{e.roadmap}</p>
             </section>
           )}
           {tr(e.how_to_use, lang) && (

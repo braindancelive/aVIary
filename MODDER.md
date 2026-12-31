@@ -1,3 +1,5 @@
+ViceBnB now shows its cover, four screenshots, optional integrations and property sync roadmap on direct GitHub imports.
+
 Settings → Developer mode hides Modder and pauses release polling without losing watch preferences. Enabled by default.
 
 Expand a managed mod for the standard Remove confirmation or Debug. Debug checks the last 256 KiB of vise.log and up to five matching logs beside the game executable. It shows recent warnings and errors linked by name or file, plus repair findings. Results stay local. Unmanaged files have switches only.

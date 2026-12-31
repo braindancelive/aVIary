@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { api, latestVersion, compareVersions, type Catalog, type CatalogMod, type Installed, type Fit, type ModEntry } from '../api'
+import { api, withListingArt, latestVersion, compareVersions, type Catalog, type CatalogMod, type Installed, type Fit, type ModEntry } from '../api'
 
 export const keys = {
   boot: ['boot'] as const,
@@ -32,6 +32,7 @@ export function useCatalog(enabled = true) {
   const qc = useQueryClient()
   return useQuery({
     queryKey: keys.catalog,
+    select: withListingArt,
     queryFn: async () => {
       if (!catalogLoaded) {
         const saved = await api.catalogCached().catch(() => null)
