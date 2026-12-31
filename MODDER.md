@@ -1,3 +1,5 @@
+Expand a managed mod for the standard Remove confirmation or Debug. Debug checks the last 256 KiB of vise.log and up to five matching logs beside the game executable. It shows recent warnings and errors linked by name or file, plus repair findings. Results stay local. Unmanaged files have switches only.
+
 Modder now uses the native mod list, switches, thumbnails, badges and Add a mod dialog. Drop a supported file on either view or add a GitHub repository from the header. Expand a row to inspect individual files.
 
 aVIary Modder Edition 2 • unsigned portable Windows test build. Close stock aVIary and extract separately. Uses the same profile unless AVIARY_HOME is set. Back up your profile before trying.

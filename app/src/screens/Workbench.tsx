@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { FolderOpen, FileText, Bug, History, Link2, Trash2, Puzzle, FileCode2 } from 'lucide-react'
 import { ModArt, ModImage } from '../components/Visuals'
 import { ChevronRight, ChevronDown } from 'lucide-react'
 import { Toggle } from '../components/Toggle'
@@ -19,6 +21,8 @@ function badge(state:string) {
 }
 type FileRow = [string,string,string]
 export function Workbench({setImport}:{setImport:(value:{file?:string;into?:string})=>void}) {
+  const { t }=useTranslation()
+  const [debug,setDebug]=useState<{key:string;body:string}|null>(null)
   const flow=useFlow(), toggles=useToggles()
   const catalog=useCatalog().data
   const data=useInstalled().data
@@ -41,9 +45,18 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
   }
   function logs(q:string){
     setTerm(q);document.getElementById('modder-log')?.scrollIntoView({block:'center'})
-    void act(async()=>setLog(await invoke<string>('modder_log',{filter:q})||'No matching lines in recent logs.'))
+    void act(async()=>setLog(await invoke<string>('modder_log',{filter:q,key:null})||'No matching lines in recent logs.'))
   }
   function folder(key:string,path?:string){void act(()=>invoke('modder_folder',{key,path:path??null}))}
+  function diagnose(key:string){
+    setDebug({key,body:'Reading recent logs…'})
+    void act(async()=>{
+      try{
+        const body=await invoke<string>('modder_log',{filter:'',key})
+        setDebug({key,body})
+      }catch(e){setDebug({key,body:toUiError(e).detail})}
+    })
+  }
   function change(key:string,path:string,enabled:boolean){
     flow.run('Switching component',async()=>{
       await invoke('modder_switch',{key,path,enabled})
@@ -102,19 +115,31 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           <Toggle label={m.name} checked={m.enabled} busy={pending} disabled={locked||!!m.installer} onChange={on=>flow.setEnabled(m.key,m.name,on)}/>
         </div>
         {show&&<div className="wb-body">
-        <p>Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()} · {m.files.length} files</p>
-        <div className="tools">
-          <button className="btn-secondary small" onClick={()=>folder(m.key)}>Folder</button>
-          <button className="btn-secondary small" onClick={()=>logs(m.name)}>Log</button>
-          <button className="btn-secondary small" disabled={locked} onClick={()=>flow.restorePrevious(m.key,m.name)}>Rollback</button>
+        <p className="wb-meta">Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()} · {m.files.length.toLocaleString()} {m.files.length===1?"file":"files"}</p>
+        <div className="tools wb-actions">
+          <button className="btn-secondary small" onClick={()=>folder(m.key)}><FolderOpen size={15}/>Folder</button>
+          <button className="btn-secondary small" onClick={()=>logs(m.name)}><FileText size={15}/>Log</button>
+          <button className="btn-secondary small" disabled={busy} onClick={()=>diagnose(m.key)}><Bug size={15}/>Debug</button>
+          <button className="btn-secondary small" disabled={locked} onClick={()=>flow.restorePrevious(m.key,m.name)}><History size={15}/>Rollback</button>
           <button className="btn-secondary small" onClick={()=>void act(async()=>{
             const path=await pick({multiple:false,filters:[{name:'Build',extensions:['zip','luau','dll','asi']}]})
             if(path){localStorage.setItem(link,path);setImport({file:path,into:m.key.startsWith("local/")?m.key:undefined})}
-          })}>Link local build</button>
+          })}><Link2 size={15}/>Link local build</button>
           {file&&<button className="btn-secondary small" title={file} onClick={()=>setImport({file,into:m.key.startsWith("local/")?m.key:undefined})}>Review linked build</button>}
+          <button className="btn-ghost danger small wb-remove" disabled={locked||pending} onClick={()=>flow.remove(m.key,m.name)}><Trash2 size={15}/>{t('mod.remove')}</button>
         </div>
-        {files.map(([,path,status])=><div className="tools component" key={path}>
-          <button className="btn-ghost" onClick={()=>folder(m.key,path)}>{path}</button>
+        {debug?.key===m.key&&<div className="wb-debug" role="status">
+          <div className="tools"><strong>Debug · {m.name}</strong><button className="btn-link" onClick={()=>setDebug(null)}>Close</button></div>
+          <p>Recent log matches are clues. They don’t establish the cause of a crash.</p>
+          <pre>{debug.body}</pre>
+          {data?.repair.problems.filter(x=>x.key===m.key).map(x=><p key={x.path}>{x.kind} · {x.path}</p>)}
+        </div>}
+        {!!files.length&&<div className="eyebrow wb-label">Plugins &amp; scripts</div>}
+        {files.map(([,path,status])=><div className="tools component wb-file" key={path}>
+          <button className="btn-ghost" title={path} onClick={()=>folder(m.key,path)}>
+            {/\.luau?$/i.test(path)?<FileCode2 size={16}/>:<Puzzle size={16}/>}
+            <span><strong>{path.split('/').pop()}</strong><small className="muted">{path.slice(0,path.lastIndexOf('/')+1)}</small></span>
+          </button>
           <span className={badge(status)}>{status==='Managed'&&!m.enabled?'Mod off':status}</span>
           <Toggle label={path} checked={status==='On'} disabled={locked||pending||!m.enabled||!['On','Off'].includes(status)} onChange={on=>change(m.key,path,on)}/>
         </div>)}

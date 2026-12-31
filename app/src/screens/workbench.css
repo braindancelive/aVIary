@@ -11,3 +11,16 @@
 .workbench .component>:first-child { margin-right:auto; min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left; color:var(--text-2) }
 .workbench .toggle { flex-shrink:0 }
 .modder-controls label { display:flex; align-items:center; gap:8px }
+
+.workbench .wb-actions { margin:12px 0 16px; gap:8px }
+.workbench .wb-actions button { display:inline-flex; gap:7px; align-items:center }
+.workbench .wb-actions .wb-remove { margin-left:auto; color:var(--danger) }
+.workbench .wb-label { border-top:1px solid var(--border); padding-top:14px; font-size:11px; color:var(--text-2) }
+.workbench .wb-file { padding:6px 10px; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm) }
+.workbench .wb-file button:first-child { padding:4px; display:flex; gap:10px; align-items:center }
+.workbench .wb-file svg { color:var(--accent-text); flex-shrink:0 }
+.workbench .wb-file strong { display:block; color:var(--text) }
+.workbench .wb-file small { display:block; font-size:12px; font-weight:400 }
+.workbench .wb-debug { background:var(--bg); padding:0 12px 10px; border-radius:var(--radius-sm); margin-bottom:12px }
+.workbench .wb-debug .tools { justify-content:space-between }
+.workbench .wb-debug pre { margin-bottom:0 }
