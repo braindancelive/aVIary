@@ -24,3 +24,12 @@
 .workbench .wb-debug { background:var(--bg); padding:0 12px 10px; border-radius:var(--radius-sm); margin-bottom:12px }
 .workbench .wb-debug .tools { justify-content:space-between }
 .workbench .wb-debug pre { margin-bottom:0 }
+
+.workbench .wb-Plugins { --category:var(--accent-text) }
+.workbench .wb-Scripts { --category:var(--info) }
+.workbench .wb-Other { --category:var(--warning) }
+.workbench .wb-label { display:flex; align-items:center; gap:8px; margin:14px 0 8px; color:var(--category); font-weight:700; font-size:12px; letter-spacing:.06em; text-transform:uppercase }
+.workbench .wb-label::after { content:''; flex:1; height:1px; background:var(--border-strong) }
+.workbench .wb-dot { background:var(--category); height:8px; width:8px; border-radius:50%; flex:none }
+.workbench .wb-group .wb-file svg { color:var(--category) }
+.workbench .wb-group .mod-row + .mod-row { margin-top:6px }

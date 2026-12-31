@@ -19,6 +19,15 @@ function badge(state:string) {
   if(['Review','Partial','Shared'].includes(state)) return 'badge untested'
   return 'badge'
 }
+const categories=['Plugins','Scripts','Other'] as const
+function category(path:string){
+  if (/\.(asi|dll)$/i.test(path)) return 'Plugins'
+  if (/\.luau?$/i.test(path)) return 'Scripts'
+  return 'Other'
+}
+function GroupTitle({name,count}:{name:string;count:number}){
+  return <div className="wb-label"><span className="wb-dot" aria-hidden="true"/>{name}<span className="muted small">{count}</span></div>
+}
 type FileRow = [string,string,string]
 export function Workbench({setImport}:{setImport:(value:{file?:string;into?:string})=>void}) {
   const { t }=useTranslation()
@@ -134,8 +143,12 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           <pre>{debug.body}</pre>
           {data?.repair.problems.filter(x=>x.key===m.key).map(x=><p key={x.path}>{x.kind} · {x.path}</p>)}
         </div>}
-        {!!files.length&&<div className="eyebrow wb-label">Plugins &amp; scripts</div>}
-        {files.map(([,path,status])=><div className="tools component wb-file" key={path}>
+        {categories.map(group=>{
+          const subset=files.filter(([,path])=>category(path)===group)
+          if(!subset.length)return null
+          return <div className={'wb-group wb-'+group} key={group}>
+          <GroupTitle name={group} count={subset.length}/>
+          {subset.map(([,path,status])=><div className="tools component wb-file" key={path}>
           <button className="btn-ghost" title={path} onClick={()=>folder(m.key,path)}>
             {/\.luau?$/i.test(path)?<FileCode2 size={16}/>:<Puzzle size={16}/>}
             <span><strong>{path.split('/').pop()}</strong><small className="muted">{path.slice(0,path.lastIndexOf('/')+1)}</small></span>
@@ -143,10 +156,19 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           <span className={badge(status)}>{status==='Managed'&&!m.enabled?'Mod off':status}</span>
           <Toggle label={path} checked={status==='On'} disabled={locked||pending||!m.enabled||!['On','Off'].includes(status)} onChange={on=>change(m.key,path,on)}/>
         </div>)}
+          </div>
+        })}
         </div>}
       </div>
     })}
-    {loose.filter(f=>matches(f.path)).map(f=><div key={f.path} className="mod-row component"><span>{f.path}</span><span className={badge(f.enabled?'On':'Off')}>{f.enabled?'On':'Off'}</span><Toggle label={f.path} checked={f.enabled} disabled={locked||!!f.off_for} busy={toggles.pending.has(foreignToggleKey(f.path))} onChange={on=>toggles.setForeignEnabled(f.path,on)}/></div>)}
+    {categories.map(group=>{
+      const subset=loose.filter(f=>matches(f.path)&&category(f.path)===group)
+      if(!subset.length)return null
+      return <div key={group} className={'wb-group wb-'+group}>
+        <GroupTitle name={'Unmanaged · '+group} count={subset.length}/>
+        {subset.map(f=><div key={f.path} className="mod-row component"><span>{f.path}</span><span className={badge(f.enabled?'On':'Off')}>{f.enabled?'On':'Off'}</span><Toggle label={f.path} checked={f.enabled} disabled={locked||!!f.off_for} busy={toggles.pending.has(foreignToggleKey(f.path))} onChange={on=>toggles.setForeignEnabled(f.path,on)}/></div>)}
+      </div>
+    })}
     </section>
   </div>
 }
