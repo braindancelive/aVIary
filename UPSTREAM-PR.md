@@ -3,7 +3,7 @@
 **Title** — Add Developer mode for individual script and plugin switches, release checks and diagnostics
 
 **Target** — CrumbleCode/aVIary · main  
-**Review build** — braindancelive/aVIary · modder-edition · 497a84d  
+**Review build** — braindancelive/aVIary · modder-edition · 0032ca1  
 **Base** — upstream v0.1.25 (eb2b83b)
 
 ## Description
@@ -14,7 +14,7 @@ This change brings those tasks into a Modder view beneath Settings. It reuses th
 
 ### Installed mods
 
-- Expand a mod to inspect its top-level plugins and scripts, grouped by type. Switch individual supported files without disabling the whole mod. Manual files are listed separately.
+- Expand a mod to inspect its top-level plugins and scripts, grouped by type. Switch individual supported files without disabling the whole mod. Supporting files are grouped beneath their parent with a searchable list for large installations. Manual files are listed separately.
 - Use the existing Add a mod dialog, GitHub links, file picker and drop handling. Reopen a linked local build for review. A link remembers a file path and does not monitor a directory.
 - Open the containing folder, restore the previous version, use existing mod lists or remove with the standard confirmation and dependency warnings.
 - Review overlapping file claims, conflicts and missing components. Unmanaged files are labelled separately and are never automatically deleted.
@@ -50,7 +50,7 @@ Happy to split component switching, diagnostics and release watch into smaller c
 
 ### Verification
 
-[Windows CI run](https://github.com/braindancelive/aVIary/actions/runs/52878977037) passed frontend tests, production frontend build, core tests and Windows release compilation. Core coverage includes component switching, running-game rejection, edited files and log alias matching. [Portable test build](https://github.com/braindancelive/aVIary/releases/tag/v0.1.25-modder.7.1). Interactive Windows testing is pending.
+[Windows CI run](https://github.com/braindancelive/aVIary/actions/runs/52880555707) passed frontend tests, production frontend build, core tests and Windows release compilation. Core coverage includes component switching, running-game rejection, edited files and log alias matching. [Portable test build](https://github.com/braindancelive/aVIary/releases/tag/v0.1.25-modder.9.1). Interactive Windows testing is pending.
 
 ## Before submission — fork maintainer notes
 
