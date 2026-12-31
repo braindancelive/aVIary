@@ -1,3 +1,7 @@
+import { useTranslation } from 'react-i18next'
+import { Plus } from 'lucide-react'
+import { useFolderDrop } from '../hooks/drop'
+import { Toggle } from '../components/Toggle'
 import { useFlow } from '../flow/context'
 import { AddMod } from '../components/AddMod'
 import { Workbench } from './Workbench'
@@ -71,12 +75,14 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
 export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:string)=>void}) {
   const flow=useFlow()
   const ready=useQuery({queryKey:['modder-running'],queryFn:()=>invoke<[boolean,unknown]>('modder_scan').then(r=>!r[0]),refetchInterval:8000,enabled:dev.waiting>0,retry:false})
-  const [archive,setArchive]=useState('')
+  const { t }=useTranslation()
+  const [adding,setAdding]=useState<{file?:string;into?:string}|null>(null)
+  useFolderDrop(true, file=>setAdding(old=>({...old,file})))
   const [status,setStatus]=useState('')
   async function fetchBranch(id:string){
     setStatus('Downloading source…')
     try {
-      setArchive(await invoke<string>('modder_archive',{id,branch}))
+      setAdding({file:await invoke<string>('modder_archive',{id,branch})})
       setStatus('')
     } catch(e){setStatus(toUiError(e).detail)}
   }
@@ -84,17 +90,21 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
   const [branch,setBranch]=useState('main')
   return <div className="page settings">
     <span className="eyebrow">aVIary · Modder Edition</span>
-    <h1>Modder</h1>
-    <div style={{display:'flex',gap:12}}>
-      <button className={inventory?'btn-primary':'btn-secondary'} onClick={()=>setInventory(true)}>Installed &amp; logs</button>
-      <button className={!inventory?'btn-primary':'btn-secondary'} onClick={()=>setInventory(false)}>Release watch {dev.waiting||''}</button>
+    <div className="modder-controls" style={{justifyContent:'space-between'}}>
+      <h1>Modder</h1>
+      <button type="button" className="btn-primary" onClick={()=>setAdding({})}><Plus size={16}/>{t('addmod.title')}</button>
     </div>
-    {inventory?<Workbench open={open}/>:<>
+    {adding && <AddMod file={adding.file} into={adding.into} onOpen={open} onClose={()=>setAdding(null)}/>}
+
+    <div className="chips">
+      <button className={inventory?'chip on':'chip'} onClick={()=>setInventory(true)}>Installed &amp; logs</button>
+      <button className={!inventory?'chip on':'chip'} onClick={()=>setInventory(false)}>Release watch {dev.waiting||''}</button>
+    </div>
+    {inventory?<Workbench setImport={setAdding}/>:<>
     <section className="panel">
       <h2>Release watch</h2>
-      {archive && <AddMod file={archive} onOpen={open} onClose={()=>setArchive('')}/>}
       {status && <p role="status">{status}</p>}
-      <label>Source branch <input value={branch} onChange={e=>setBranch(e.target.value)}/></label>
+      <label>Source branch <input className="search" value={branch} onChange={e=>setBranch(e.target.value)}/></label>
       <p>Source ZIPs may require compilation. Review the contents before importing.</p>
       <p>Watch checks one repository every three minutes, in rotation. New updates download to the cache. Close the game and review each update before installing.</p>
       <button className="btn-secondary" onClick={()=>void api.openModsFolder()}>Open mods folder</button>
@@ -104,18 +114,18 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
     {dev.rows.map(({src,mod,current,watched,update})=>{
       const latest = mod && latestVersion(mod.entry)
       return <section className="panel" key={src.id}>
-        <div className="eyebrow">{watched ? 'DEV · Watching' : 'GitHub'}{update ? ' · Update available' : ''}</div>
+        <div className={update?"badge works":watched?"badge accent":"badge"}>{watched ? 'DEV · Watching' : 'GitHub'}{update ? ' · Update available' : ''}</div>
         <h2>{src.name}</h2>
         <p>Installed {current?.version || '—'}　 /　Latest {latest?.version || '—'} {latest?.released?.slice(0,10)}</p>
-        <div style={{display:'flex',gap:16,alignItems:'center',flexWrap:'wrap'}}>
+        <div className="modder-controls">
           <button className="btn-primary" disabled={!!dev.busy} onClick={()=>void dev.check(src)}>{dev.busy===src.id?'Checking…':'Force refresh'}</button>
-          <label><input type="checkbox" checked={watched} disabled={!!dev.busy} onChange={()=>dev.toggle(src.id)}/> Watch</label>
-          <label><input type="checkbox" checked={src.prereleases} disabled={!!dev.busy} onChange={()=>void dev.check(src,!src.prereleases)}/> Test builds</label>
+          <label><Toggle label={'Watch '+src.name} checked={watched} disabled={!!dev.busy} onChange={()=>dev.toggle(src.id)}/> Watch</label>
+          <label><Toggle label={'Test builds for '+src.name} checked={src.prereleases} disabled={!!dev.busy} onChange={on=>void dev.check(src,on)}/> Test builds</label>
           {current && watched && update && mod && latest && dev.notes[src.id]?.includes('Downloaded '+latest.version+' ·') && (ready.data&&!ready.error ? <button className="btn-primary" onClick={()=>flow.update(current.key,current.name,latest.version)}>Install staged build</button> : <span>Waiting for game to close</span>)}
           {current&&<button className="btn-secondary" onClick={()=>open(current.key)}>Review update</button>}
           {/^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$/.test(branch)&&!branch.includes('..')&&<button className="btn-secondary" disabled={status==='Downloading source…'} onClick={()=>void fetchBranch(src.id)}>Review source ZIP</button>}
           {!current && mod && <button className="btn-secondary" onClick={()=>open(mod.key)}>Review versions</button>}
-          <button className="btn-secondary" onClick={()=>void api.openLink('https://'+src.detail+'/releases')}>GitHub releases ↗</button>
+          <button className="btn-link" onClick={()=>void api.openLink('https://'+src.detail+'/releases')}>GitHub releases ↗</button>
         </div>
         <p role="status" style={{overflowWrap:'anywhere'}}>{dev.notes[src.id]}</p>
       </section>

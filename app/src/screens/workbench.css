@@ -1,1 +1,13 @@
-.workbench{display:grid;gap:14px;min-width:0}.workbench .tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}.workbench input{background:#12141d;color:#fafafa;border:1px solid #414452;border-radius:8px;padding:10px;flex:1}.workbench summary{cursor:pointer;padding:14px 0;font-weight:600}.workbench details{border-bottom:1px solid #ffffff19}.workbench small{float:right;color:#9da6ba}.workbench .component{justify-content:space-between;overflow-wrap:anywhere}.workbench pre{max-height:270px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.workbench [role=alert]{color:#ff9979}
+.workbench { display:grid; gap:14px; min-width:0 }
+.workbench .tools, .modder-controls { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0 }
+.workbench summary { cursor:pointer; padding:14px 0; font-weight:600; color:var(--warning) }
+.workbench pre { max-height:270px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; user-select:text }
+.workbench [role=alert] { color:var(--danger) }
+.workbench .expanded { background:var(--surface-1); border-radius:var(--radius) }
+.workbench .expanded .mod-row { border-color:var(--accent); background:var(--accent-soft) }
+.workbench .wb-body { padding:12px 14px 4px }
+.workbench .wb-body p { color:var(--text-2); font-size:13px; margin:0 }
+.workbench .component { flex-wrap:nowrap; overflow-wrap:anywhere }
+.workbench .component>:first-child { margin-right:auto; min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left; color:var(--text-2) }
+.workbench .toggle { flex-shrink:0 }
+.modder-controls label { display:flex; align-items:center; gap:8px }

@@ -1,3 +1,5 @@
+Modder now uses the native mod list, switches, thumbnails, badges and Add a mod dialog. Drop a supported file on either view or add a GitHub repository from the header. Expand a row to inspect individual files.
+
 aVIary Modder Edition 2 • unsigned portable Windows test build. Close stock aVIary and extract separately. Uses the same profile unless AVIARY_HOME is set. Back up your profile before trying.
 
 Open Modder → Installed & logs. Expand an enabled mod to toggle individual top-level plugins and scripts. Close the game first. An individual switch moves a file to .off and leaves its parent enabled. Full mod re-enable, updates and reinstall can restore components. Stock aVIary may flag disabled components as missing. Shared claims and edited files are protected. Keep dependency files enabled unless you know what needs them.
