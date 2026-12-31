@@ -370,3 +370,74 @@ pub fn off_path(p: &Path) -> std::path::PathBuf {
     s.push(".off");
     std::path::PathBuf::from(s)
 }
+
+fn identity(name: &str) -> String {
+    let mut name = name.trim().to_ascii_lowercase();
+    for suffix in ["-larp", "_larp", " larp"] {
+        if let Some(base) = name.strip_suffix(suffix) {
+            name = base.to_owned();
+            break;
+        }
+    }
+    name.chars().filter(char::is_ascii_alphanumeric).collect()
+}
+
+fn same_source_mod(local: &InstalledMod, github: &InstalledMod) -> bool {
+    let id = identity(&github.id);
+    if !id.is_empty() && (identity(&local.name) == id || identity(&local.id) == id) {
+        return true;
+    }
+    // A renamed archive can still ship the same entry point in a different loader folder.
+    let entry = |f: &FileRecord| {
+        let path = f.path.to_string().to_ascii_lowercase();
+        let file = path.rsplit(['/', '\\']).next()?;
+        let (stem, ext) = file.rsplit_once('.')?;
+        (matches!(ext, "asi" | "luau" | "dll") && identity(stem) == id).then(|| file.to_owned())
+    };
+    local.files.iter().filter_map(entry).any(|file| {
+        github.files.iter().filter_map(entry).any(|other| other == file)
+    })
+}
+
+impl InstallState {
+    /// Compare the final transaction, so an explicit switch can disable the old copy first.
+    pub(crate) fn check_source_copies(&self, dirs: &DataDirs) -> Result<()> {
+        let mut previous = None;
+        for local in self.mods.values().filter(|m| m.enabled && m.source == "local") {
+            for github in self.mods.values().filter(|m| m.enabled && m.source.starts_with("gh-")) {
+                if !same_source_mod(local, github) { continue; }
+                if previous.is_none() {
+                    previous = Some(Self::load(dirs, &self.install_id)?);
+                }
+                let old = previous.as_ref().unwrap();
+                if [local, github].iter().all(|m| old.mods.get(&m.key)
+                    .is_some_and(|p| p.enabled && p.version == m.version && p.files == m.files)) {
+                    continue;
+                }
+                return Err(crate::error::Error::Conflict(format!(
+                    "{} has a local copy ({}) and a GitHub copy ({}). Disable one before enabling the other.",
+                    github.name, local.version, github.version
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn local_and_github_exclusion_is_per_install_and_allows_switching() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dirs = DataDirs::new(tmp.path());
+    let mut state = InstallState::new("one");
+    for (source, id, name) in [("local","vice-living-larp","Vice Living LARP"), ("gh-user-vice-living","vice-living","Vice Living")] {
+        let item: InstalledMod = serde_json::from_value(serde_json::json!({
+            "key":format!("{source}/{id}"),"id":id,"name":name,"source":source,
+            "version":"1","enabled":true,"files":[],"installed_at":"today"
+        })).unwrap();
+        state.mods.insert(item.key.clone(),item);
+    }
+    assert!(state.check_source_copies(&dirs).is_err());
+    state.mods.get_mut("local/vice-living-larp").unwrap().enabled=false;
+    state.check_source_copies(&dirs).unwrap();
+    assert_ne!(identity("ViceLivingLink"),identity("Vice Living"));
+}

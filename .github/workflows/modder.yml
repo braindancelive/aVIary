@@ -1,10 +1,10 @@
 name: Modder Edition
 on:
   push:
-    branches: [modder-edition]
+    branches: [test/modder-direct-refresh]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   portable:
     runs-on: windows-2022
@@ -27,13 +27,13 @@ jobs:
       - run: cargo test --locked -p aviary-core
       - run: cargo build --locked --release -p aviary-app --features tauri/custom-protocol
       - shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir portable
           Copy-Item target/release/aviary-app.exe portable/aVIary-Modder.exe
           if (Test-Path target/release/WebView2Loader.dll) { Copy-Item target/release/WebView2Loader.dll portable/ }
           Copy-Item LICENSE,MODDER.md portable/
-          Compress-Archive portable/* aVIary-Modder-Windows-x64.zip
-          $tag = "v0.1.25-modder.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          gh release create $tag aVIary-Modder-Windows-x64.zip --target $env:GITHUB_SHA --prerelease --title "aVIary Modder Edition $tag" --notes-file MODDER.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aVIary-Modder-Direct-Refresh
+          path: portable/
+          if-no-files-found: error

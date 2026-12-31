@@ -123,7 +123,8 @@ pub fn file_url(path: &Path) -> String {
 }
 
 fn net_err(e: reqwest::Error) -> Error {
-    Error::Network(e.to_string())
+    let kind = if e.is_timeout() { "Timeout" } else if e.is_connect() { "Connection failed" } else { "Request failed" };
+    Error::Network(format!("{kind}: {e}"))
 }
 
 impl Http for Net {
@@ -139,6 +140,9 @@ impl Http for Net {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
+        if headers.iter().any(|(k, v)| *k == "Cache-Control" && *v == "no-cache") {
+            req = req.timeout(Duration::from_secs(15));
+        }
         if let Some(t) = etag {
             req = req.header("If-None-Match", t);
         }
@@ -151,7 +155,19 @@ impl Http for Net {
             return Err(Error::NotFound(url.to_string()));
         }
         if !status.is_success() {
-            return Err(Error::Network(format!("{url}: HTTP {status}")));
+            let mut detail = format!("{url}: HTTP {status}");
+            if let Some(wait) = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()) {
+                detail.push_str(&format!(" • Retry-After: {wait}"));
+            }
+            if matches!(status.as_u16(), 403 | 429)
+                && let Some(reset) = resp.headers().get("x-ratelimit-reset")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<i64>().ok())
+                    .and_then(|t| chrono::DateTime::<chrono::Utc>::from_timestamp(t, 0))
+            {
+                detail.push_str(&format!(" • quota resets {}", reset.format("%Y-%m-%d %H:%M:%S UTC")));
+            }
+            return Err(Error::Network(detail));
         }
         let etag = resp
             .headers()

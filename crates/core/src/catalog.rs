@@ -694,15 +694,22 @@ pub fn github_entry(
         &format!("gh-{source_id}-repo.json"),
         &format!("https://api.github.com/repos/{owner}/{repo}"),
     )?;
-    let r: GhRepo = serde_json::from_slice(&repo_json)
-        .map_err(|e| Error::Invalid(format!("GitHub repo: {e}")))?;
     let rel_json = fetch_github(
         http,
         dirs,
         &format!("gh-{source_id}-releases.json"),
         &format!("https://api.github.com/repos/{owner}/{repo}/releases?per_page=15"),
     )?;
-    let releases: Vec<GhRelease> = serde_json::from_slice(&rel_json)
+    parse_github(&repo_json, &rel_json, owner, repo, preferred_build, prereleases)
+}
+
+fn parse_github(
+    repo_json: &[u8], rel_json: &[u8], owner: &str, repo: &str,
+    preferred_build: Option<&str>, prereleases: bool,
+) -> Result<ModEntry> {
+    let r: GhRepo = serde_json::from_slice(repo_json)
+        .map_err(|e| Error::Invalid(format!("GitHub repo: {e}")))?;
+    let releases: Vec<GhRelease> = serde_json::from_slice(rel_json)
         .map_err(|e| Error::Invalid(format!("GitHub releases: {e}")))?;
     let mut versions = vec![];
     let mut downloads = 0;
@@ -787,6 +794,89 @@ pub fn github_entry(
         stars: None,
         forks: None,
         external_stats: None,
+    })
+}
+
+/// A fresh result is staged until the desktop confirms the source is still configured.
+pub struct DirectRelease {
+    item: CatalogMod,
+    repo: Vec<u8>,
+    releases: Vec<u8>,
+}
+
+impl DirectRelease {
+    pub fn publish(self, dirs: &DataDirs) -> Result<CatalogMod> {
+        let id = &self.item.source_id;
+        std::fs::create_dir_all(dirs.cache()).map_err(|e| Error::Invalid(e.to_string()))?;
+        for (kind, body) in [("repo", self.repo), ("releases", self.releases)] {
+            let name = format!("gh-{id}-{kind}.json");
+            let path = dirs.cache().join(&name);
+            let asked = dirs.cache().join(format!("{name}.asked"));
+            let tag = dirs.cache().join(format!("{name}.etag"));
+            for file in [&asked, &tag] {
+                if let Err(e) = std::fs::remove_file(file)
+                    && e.kind() != std::io::ErrorKind::NotFound
+                {
+                    return Err(Error::Invalid(format!("GitHub cache: {e}")));
+                }
+            }
+            std::fs::write(path, body).and_then(|_| std::fs::write(asked, ""))
+                .map_err(|e| Error::Invalid(format!("GitHub cache: {e}")))?;
+        }
+        Ok(self.item)
+    }
+}
+
+fn direct_get(http: &dyn Http, url: &str) -> Result<Vec<u8>> {
+    let mut headers = GH_HEADERS.to_vec();
+    headers.push(("Cache-Control", "no-cache"));
+    for attempt in 0..=2 {
+        match http.get(url, &headers, None) {
+            Ok(Fetched::Body { bytes, .. }) => return Ok(bytes),
+            Ok(Fetched::NotModified) => return Err(Error::Network(
+                format!("{url}: unexpected HTTP 304 on unconditional request")
+            )),
+            Err(Error::Network(m)) => {
+                let code = m.split_once("HTTP ").and_then(|(_, s)| s.split_whitespace().next());
+                if matches!(code, Some("403" | "429")) {
+                    return Err(Error::GithubLimit(m));
+                }
+                if attempt == 2 || !matches!(code, None | Some("408" | "500" | "502" | "503" | "504"))
+                    || m.contains("Retry-After")
+                {
+                    return Err(Error::Network(m));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(350 << attempt));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
+}
+
+/// Modder checks never consult the registry, freshness markers, ETags or stale bodies.
+pub fn direct_github(http: &dyn Http, s: &SourceConfig, build: Option<&str>) -> Result<DirectRelease> {
+    let SourceKind::Github { owner, repo, prereleases } = &s.kind else {
+        return Err(Error::Invalid("Expected a GitHub repository".into()));
+    };
+    if s.id.is_empty() || !s.id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) {
+        return Err(Error::Invalid("Invalid GitHub source identifier".into()));
+    }
+    let base = format!("https://api.github.com/repos/{owner}/{repo}");
+    let releases = direct_get(http, &format!("{base}/releases?per_page=15"))?;
+    let metadata = direct_get(http, &base)?;
+    let entry = parse_github(&metadata, &releases, owner, repo, build, *prereleases)?;
+    Ok(DirectRelease {
+        repo: metadata,
+        releases,
+        item: CatalogMod {
+            key: key_for(&s.id, &entry.id),
+            fit: BTreeMap::new(),
+            source_id: s.id.clone(),
+            source_name: s.name.clone(),
+            trust: Trust::Unverified,
+            entry,
+        },
     })
 }
 
@@ -889,6 +979,23 @@ mod tests {
         ) -> Result<()> {
             unreachable!()
         }
+    }
+
+    #[test]
+    fn direct_refresh_checks_github_even_with_fresh_cached_versions() {
+        let t = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(t.path());
+        let src = github_source_from_url("https://github.com/me/demo").unwrap();
+        let url = "https://api.github.com/repos/me/demo/releases?per_page=15";
+        let http = FakeHttp::new(&[
+            ("https://api.github.com/repos/me/demo", br#"{"name":"demo","owner":{"login":"me"}}"#),
+            (url,br#"[{"tag_name":"v1","assets":[{"id":1,"name":"demo.zip","size":10,"browser_download_url":"https://github.com/me/demo/releases/download/v1/demo.zip"}]}]"#)
+        ]);
+        let item = direct_github(&http,&src,None).unwrap().publish(&dirs).unwrap();
+        assert_eq!(item.entry.versions[0].version, "v1");
+        http.set(url,b"broken");
+        assert!(direct_github(&http,&src,None).is_err());
+        assert_eq!(look_up(&http,&dirs,&src,None).unwrap().entry.versions[0].version,"v1");
     }
 
     /// Answers the list and its signature. The list waits, briefly, for the signature request:

@@ -316,6 +316,7 @@ impl<'a> Tx<'a> {
 
     /// Finishes the change: writes the new state, purges the trash and removes the journal.
     pub fn commit(mut self, state: &InstallState) -> Result<()> {
+        state.check_source_copies(self.dirs)?;
         self.j.phase = Phase::Committing;
         self.j.target = Some(state.clone());
         self.persist()?;

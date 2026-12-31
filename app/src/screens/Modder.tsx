@@ -11,6 +11,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { api, latestVersion, toUiError, type Catalog, type CatalogMod, type Installed, type SourceView } from '../api'
 import { keys, modStatus } from '../hooks/data'
 
+function identity(name: string) {
+  return name.trim().toLowerCase().replace(/[-_ ]larp$/, '').replace(/[^a-z0-9]/g, '')
+}
+
 const storage = 'aviary.modder.watch.v1'
 function readWatch(): string[] {
   try {
@@ -32,7 +36,17 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
   const rows = repos.map(src => {
     const mod = catalog?.mods.find(m => m.source_id === src.id)
     const current = mod && installed?.state.mods[mod.key]
-    return {src, mod, current, watched: watch.includes(src.id), update: !!mod && modStatus(mod,installed) === 'update'}
+    const id = identity(mod?.entry.id || src.name.split('/').pop() || '')
+    const matches = (name:string, key:string) => !!id && (identity(name) === id || identity(key) === id)
+    const locals = Object.values(installed?.state.mods || {}).filter(m => m.source === 'local' && (
+      matches(m.name,m.id) || m.files.some(f=>{
+        const file = f.path.split(/[\\/]/).pop()?.toLowerCase() || ''
+        return /\.(asi|dll|luau)$/.test(file) && identity(file.split('.').slice(0,-1).join('.'))===id &&
+          current?.files.some(g=>g.path.split(/[\\/]/).pop()?.toLowerCase()===file)
+      })
+    ))
+    const localAdded = locals.length>0 || catalog?.mods.some(m=>m.source_id==='local' && matches(m.entry.name,m.entry.id))
+    return {src, mod, current, locals, localAdded, watched: watch.includes(src.id), update: !!mod && modStatus(mod,installed) === 'update'}
   })
   function toggle(id: string) {
     const next = watch.includes(id) ? watch.filter(x => x !== id) : [...watch,id]
@@ -50,12 +64,13 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
       const cat = await api.catalog(false)
       qc.setQueryData(keys.catalog,cat)
       const version = latestVersion(mod.entry)?.version
-      note('Checked GitHub')
+      note('GitHub confirmed ' + (version || 'no compatible release'))
       if (watch.includes(src.id) && version && modStatus(mod,installed) === 'update') {
-        await api.prefetchMod(mod.key,version)
+        try { await api.prefetchMod(mod.key,version) }
+        catch(e) { note('GitHub confirmed ' + version + ' · Download failed: ' + toUiError(e).detail); return }
         note('Downloaded ' + version + ' · Review before installing')
       }
-    } catch (e) { note(toUiError(e).detail) }
+    } catch (e) { note('Refresh failed · Showing previous data · ' + toUiError(e).detail) }
     finally { working.current = false; setBusy('') }
   }
   const poll = useRef(()=>{})
@@ -107,16 +122,19 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
       {status && <p role="status">{status}</p>}
       <label>Source branch <input className="search" value={branch} onChange={e=>setBranch(e.target.value)}/></label>
       <p>Source ZIPs may require compilation. Review the contents before importing.</p>
-      <p>Watch checks one repository every three minutes, in rotation. New updates download to the cache. Close the game and review each update before installing.</p>
+      <p>Force refresh and Watch contact GitHub directly. Watch checks one repository every three minutes, in rotation. New updates download to the cache. Close the game and review each update before installing.</p>
       <button className="btn-secondary" onClick={()=>void api.openModsFolder()}>Open mods folder</button>
     </section>
     {dev.error && <p role="alert">{toUiError(dev.error).detail}</p>}
     {!dev.rows.length && <section className="panel">Add a GitHub repository in My mods to get started.</section>}
-    {dev.rows.map(({src,mod,current,watched,update})=>{
+    {dev.rows.map(({src,mod,current,watched,update,locals,localAdded})=>{
       const latest = mod && latestVersion(mod.entry)
       return <section className="panel" key={src.id}>
         <div className={update?"badge works":watched?"badge accent":"badge"}>{watched ? 'DEV · Watching' : 'GitHub'}{update ? ' · Update available' : ''}</div>
         <h2>{src.name}</h2>
+        {localAdded && <p role="status">Local file + GitHub · GitHub {current ? (current.enabled ? 'active' : 'disabled') : 'not installed'}
+          {locals.length ? locals.map(l => <span key={l.key}> · Local {l.version} {l.enabled ? 'active' : 'disabled'}</span>) : ' · Local file added'}
+          {current?.enabled && locals.some(l=>l.enabled) ? ' · Both active! Disable one in My Mods.' : ' · Only one copy can be active.'}</p>}
         <p>Installed {current?.version || '—'}　 /　Latest {latest?.version || '—'} {latest?.released?.slice(0,10)}</p>
         <div className="modder-controls">
           <button className="btn-primary" disabled={!!dev.busy} onClick={()=>void dev.check(src)}>{dev.busy===src.id?'Checking…':'Force refresh'}</button>
