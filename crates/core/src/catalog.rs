@@ -982,6 +982,29 @@ mod tests {
     }
 
     #[test]
+    fn direct_github_retries_transient_errors_but_not_quota_or_304() {
+        struct Replies(Mutex<Vec<Result<Fetched>>>);
+        impl Http for Replies {
+            fn get(&self, _: &str, headers: &[(&str, &str)], etag: Option<&str>) -> Result<Fetched> {
+                assert!(etag.is_none());
+                assert!(headers.contains(&("Cache-Control", "no-cache")));
+                self.0.lock().unwrap().remove(0)
+            }
+            fn download(&self, _: &str, _: &[(&str, &str)], _: &Path, _: u64,
+                        _: crate::net::Progress) -> Result<()> { unreachable!() }
+        }
+        let http = Replies(Mutex::new(vec![
+            Err(Error::Network("HTTP 503 unavailable".into())),
+            Ok(Fetched::Body { bytes: vec![1], etag: None }),
+            Err(Error::Network("HTTP 429 quota resets 13:00 UTC".into())),
+            Ok(Fetched::NotModified),
+        ]));
+        assert_eq!(direct_get(&http, "test").unwrap(), vec![1]);
+        assert!(matches!(direct_get(&http,"test"),Err(Error::GithubLimit(m)) if m.contains("13:00 UTC")));
+        assert!(direct_get(&http,"test").is_err());
+    }
+
+    #[test]
     fn direct_refresh_checks_github_even_with_fresh_cached_versions() {
         let t = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(t.path());

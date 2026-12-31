@@ -1,3 +1,9 @@
+Direct GitHub preview • Windows x64
+
+Force Refresh and Watch request release information directly from GitHub. On failure, the previous list remains visible. Watch stages the checked release locally. Installation still requires review. A staged download does not change the installed version.
+
+Modder → Release watch identifies matching local and GitHub copies. Disable the active copy before enabling its counterpart. Existing duplicate installations remain untouched until you choose which one to disable.
+
 ViceBnB now shows its cover, four screenshots, optional integrations and property sync roadmap on direct GitHub imports.
 
 Settings → Developer mode hides Modder and pauses release polling without losing watch preferences. Enabled by default.

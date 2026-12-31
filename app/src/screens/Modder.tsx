@@ -61,12 +61,15 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
     try {
       if (tests !== undefined) qc.setQueryData(keys.sources, await api.setPrereleases(src.id,tests))
       const mod = await invoke<CatalogMod>('modder_refresh',{id:src.id})
-      const cat = await api.catalog(false)
-      qc.setQueryData(keys.catalog,cat)
+      qc.setQueryData<Catalog>(keys.catalog, old => old && ({
+        ...old,
+        mods: [...old.mods.filter(item => item.source_id !== src.id), mod],
+        problems: old.problems.filter(problem => problem.source_id !== src.id),
+      }))
       const version = latestVersion(mod.entry)?.version
       note('GitHub confirmed ' + (version || 'no compatible release'))
       if (watch.includes(src.id) && version && modStatus(mod,installed) === 'update') {
-        try { await api.prefetchMod(mod.key,version) }
+        try { await invoke('modder_stage',{key:mod.key,version}) }
         catch(e) { note('GitHub confirmed ' + version + ' · Download failed: ' + toUiError(e).detail); return }
         note('Downloaded ' + version + ' · Review before installing')
       }

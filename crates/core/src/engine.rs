@@ -885,6 +885,18 @@ impl Engine {
 
     // ----- applying -------------------------------------------------------------------------------
 
+    /// Stage only the exact GitHub version selected by Watch, without running a registry plan.
+    pub fn stage_github(&self, item: &CatalogMod, version: &str) -> Result<()> {
+        if !item.source_id.starts_with("gh-") {
+            return Err(Error::Invalid("Expected a GitHub source".into()));
+        }
+        let mut release = item.entry.versions.iter()
+            .find(|v| v.version == version && v.available)
+            .cloned().ok_or_else(|| Error::NotFound(version.into()))?;
+        self.fetch_placeable(&item.key, version, &mut release, &|_, _| {})?;
+        Ok(())
+    }
+
     /// Gets a version into the library. A version without rules (a mod added from a GitHub link) whose
     /// file aVIary cannot place tries the release's other files in turn, as a zip that only holds a
     /// Linux build next to a lone `.dll`; `v.asset` becomes the file used.

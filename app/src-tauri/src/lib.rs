@@ -56,6 +56,8 @@ type Res<T> = Result<T, UiError>;
 struct App {
     session: Mutex<Session>,
     catalog: Mutex<Option<Arc<Catalog>>>,
+    // Only the most recent direct check can authorize a Watch download.
+    modder_checked: Mutex<Option<(u64, CatalogMod)>>,
     /// Serializes full catalog loads so two refreshes never write the cache files at once.
     catalog_load: Mutex<()>,
     /// Bumped whenever `catalog` is cleared or replaced, so an in-flight load cannot store a
@@ -1360,7 +1362,25 @@ async fn modder_refresh(app: AppState<'_>, id: String) -> Res<CatalogMod> {
             found = c.mods.last().unwrap().clone();
             c.problems.retain(|p| p.source_id != id);
         }
+        *lock(&app.modder_checked) = Some((generation, found.clone()));
         Ok(found)
+    }).await
+}
+
+#[tauri::command]
+async fn modder_stage(app: AppState<'_>, key: String, version: String) -> Res<()> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let engine = {
+            let s = lock(&app.session);
+            Engine::new(s.engine.dirs.clone(), s.engine.http.clone(), s.engine.probe.clone())
+        };
+        let checked = lock(&app.modder_checked).clone();
+        let (_, item) = checked.filter(|(generation, item)| {
+            *generation == app.catalog_generation.load(Ordering::SeqCst) && item.key == key
+        }).ok_or_else(|| "Repository changed. Check GitHub again.".to_string())?;
+        engine.stage_github(&item, &version)?;
+        Ok(())
     }).await
 }
 
@@ -1781,6 +1801,7 @@ pub fn run() {
     let state = Arc::new(App {
         session: Mutex::new(session),
         catalog: Mutex::new(None),
+        modder_checked: Mutex::new(None),
         catalog_load: Mutex::new(()),
         catalog_generation: AtomicU64::new(0),
         leftovers_cleaned: AtomicBool::new(false),
@@ -1898,6 +1919,7 @@ pub fn run() {
             modder_folder,
             modder_log,
             modder_refresh,
+            modder_stage,
             look_up_repo,
             set_prereleases,
             look_at_file,
