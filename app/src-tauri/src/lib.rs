@@ -1902,6 +1902,10 @@ pub fn run() {
             sources,
             add_source,
             set_source,
+            modder_scan,
+            modder_switch,
+            modder_folder,
+            modder_log,
             modder_refresh,
             look_up_repo,
             set_prereleases,
@@ -1914,4 +1918,82 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running aVIary");
+}
+
+#[tauri::command]
+async fn modder_scan(app:AppState<'_>)->Res<(bool,Vec<(String,String,String)>)>{
+    let app=app.inner().clone();
+    blocking(move ||{
+        let s=lock(&app.session);
+        let b=s.builds_offline();
+        let t=s.target(&b,None)?;
+        Ok((s.engine.guard(t).is_err(),s.engine.component_scan(t)?))
+    }).await
+}
+
+#[tauri::command]
+async fn modder_switch(app:AppState<'_>,key:String,path:String,enabled:bool)->Res<()>{
+    let app=app.inner().clone();
+    blocking(move ||{
+        let _job=lock(&app.job_lock);
+        let s=lock(&app.session);
+        let b=s.builds_offline();
+        let t=s.target(&b,None)?;
+        Ok(s.engine.switch_component(t,&key,&path,enabled)?)
+    }).await
+}
+
+#[tauri::command]
+async fn modder_folder(handle:AppHandle,app:AppState<'_>,key:String,path:Option<String>)->Res<()>{
+    let app=app.inner().clone();
+    let dir=blocking(move ||{
+        let s=lock(&app.session);
+        let b=s.builds_offline();
+        let t=s.target(&b,None)?;
+        let state=s.engine.state(t)?;
+        let roots=t.roots();
+        let dir=state.mods.get(&key).into_iter().flat_map(|m|&m.files)
+            .filter(|f|path.as_ref().is_none_or(|p|f.path.to_string()==*p))
+            .find_map(|f|f.path.resolve(&roots).parent().filter(|d|d.is_dir()).map(Path::to_path_buf))
+            .ok_or_else(||"No installed folder found".to_string())?;
+        Ok(dir)
+    }).await?;
+    handle.opener().open_path(dir.to_string_lossy(),None::<&str>).map_err(|e|UiError::from(e.to_string()))
+}
+
+#[tauri::command]
+async fn modder_log(app:AppState<'_>,filter:String)->Res<String>{
+    use std::io::{Read,Seek,SeekFrom};
+    let app=app.inner().clone();
+    blocking(move ||{
+        let dir={
+            let s=lock(&app.session);
+            let b=s.builds_offline();
+            s.target(&b,None)?.roots().exe
+        };
+        let term=filter.trim().to_lowercase();
+        let mut files=vec![dir.join("vise.log")];
+        if !term.is_empty() && let Ok(rd)=std::fs::read_dir(&dir){
+            files.extend(rd.flatten().map(|e|e.path()).filter(|p|{
+                let name=p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+                name.ends_with(".log") && name!="vise.log" && name.contains(&term)
+            }).take(5));
+        }
+        let mut result=String::new();
+        for (i,p) in files.iter().enumerate(){
+            if p.is_symlink()||!p.is_file(){continue;}
+            let Ok(mut f)=std::fs::File::open(p) else{continue};
+            let Ok(meta)=f.metadata() else{continue};
+            if f.seek(SeekFrom::Start(meta.len().saturating_sub(262144))).is_err(){continue;}
+            let mut data=Vec::new();
+            if f.take(262144).read_to_end(&mut data).is_err(){continue;}
+            let log=String::from_utf8_lossy(&data);
+            let lines=log.lines().rev().filter(|l|i!=0||l.to_lowercase().contains(&term)).take(100).collect::<Vec<_>>();
+            if !lines.is_empty(){
+                result.push_str(&format!("--- {} ---\n",p.file_name().unwrap_or_default().to_string_lossy()));
+                for line in lines.into_iter().rev(){result.extend(line.chars().take(800));result.push('\n');}
+            }
+        }
+        Ok(aviary_core::paths::redact(&result))
+    }).await
 }

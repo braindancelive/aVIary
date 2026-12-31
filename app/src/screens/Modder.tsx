@@ -1,3 +1,4 @@
+import { Workbench } from './Workbench'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { invoke } from '@tauri-apps/api/core'
@@ -66,13 +67,22 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
 }
 
 export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:string)=>void}) {
+  const [inventory,setInventory]=useState(true)
+  const [branch,setBranch]=useState('main')
   return <div className="page settings">
     <span className="eyebrow">aVIary · Modder Edition</span>
     <h1>Modder</h1>
+    <div style={{display:'flex',gap:12}}>
+      <button className={inventory?'btn-primary':'btn-secondary'} onClick={()=>setInventory(true)}>Installed &amp; logs</button>
+      <button className={!inventory?'btn-primary':'btn-secondary'} onClick={()=>setInventory(false)}>Release watch {dev.waiting||''}</button>
+    </div>
+    {inventory?<Workbench open={open}/>:<>
     <section className="panel">
       <h2>Release watch</h2>
+      <label>Source branch <input value={branch} onChange={e=>setBranch(e.target.value)}/></label>
+      <p>Source ZIPs may require compilation. Review the contents before importing.</p>
       <p>Watch checks one repository every three minutes, in rotation. New updates download to the cache. Close the game and review each update before installing.</p>
-      <button className="btn" onClick={()=>void api.openModsFolder()}>Open mods folder</button>
+      <button className="btn-secondary" onClick={()=>void api.openModsFolder()}>Open mods folder</button>
     </section>
     {dev.error && <p role="alert">{toUiError(dev.error).detail}</p>}
     {!dev.rows.length && <section className="panel">Add a GitHub repository in My mods to get started.</section>}
@@ -83,14 +93,17 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
         <h2>{src.name}</h2>
         <p>Installed {current?.version || '—'}　 /　Latest {latest?.version || '—'} {latest?.released?.slice(0,10)}</p>
         <div style={{display:'flex',gap:16,alignItems:'center',flexWrap:'wrap'}}>
-          <button className="btn primary" disabled={!!dev.busy} onClick={()=>void dev.check(src)}>{dev.busy===src.id?'Checking…':'Force refresh'}</button>
+          <button className="btn-primary" disabled={!!dev.busy} onClick={()=>void dev.check(src)}>{dev.busy===src.id?'Checking…':'Force refresh'}</button>
           <label><input type="checkbox" checked={watched} disabled={!!dev.busy} onChange={()=>dev.toggle(src.id)}/> Watch</label>
           <label><input type="checkbox" checked={src.prereleases} disabled={!!dev.busy} onChange={()=>void dev.check(src,!src.prereleases)}/> Test builds</label>
-          {mod && <button className="btn" onClick={()=>open(mod.key)}>Review versions</button>}
-          <button className="btn" onClick={()=>void api.openLink('https://'+src.detail+'/releases')}>GitHub releases ↗</button>
+          {current&&<button className="btn-secondary" onClick={()=>open(current.key)}>Review update</button>}
+          {/^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$/.test(branch)&&!branch.includes('..')&&<button className="btn-secondary" onClick={()=>void api.openLink('https://'+src.detail+'/archive/refs/heads/'+branch+'.zip')}>Source ZIP ↗</button>}
+          {!current && mod && <button className="btn-secondary" onClick={()=>open(mod.key)}>Review versions</button>}
+          <button className="btn-secondary" onClick={()=>void api.openLink('https://'+src.detail+'/releases')}>GitHub releases ↗</button>
         </div>
         <p role="status" style={{overflowWrap:'anywhere'}}>{dev.notes[src.id]}</p>
       </section>
     })}
+    </>}
   </div>
 }
