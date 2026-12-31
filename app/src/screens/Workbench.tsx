@@ -29,6 +29,28 @@ function GroupTitle({name,count}:{name:string;count:number}){
   return <div className="wb-label"><span className="wb-dot" aria-hidden="true"/>{name}<span className="muted small">{count}</span></div>
 }
 type FileRow = [string,string,string]
+function SupportingFiles({paths,openFolder}:{paths:string[];openFolder:(path:string)=>void}){
+  const [visible,setVisible]=useState(false)
+  const [query,setQuery]=useState('')
+  const [limit,setLimit]=useState(40)
+  if(!paths.length)return null
+  const filtered=visible?paths.filter(p=>p.toLowerCase().includes(query.trim().toLowerCase())):[]
+  return <div className="wb-group wb-Other">
+    <button type="button" className="wb-support" aria-expanded={visible} onClick={()=>setVisible(!visible)}>
+      {visible?<ChevronDown size={16}/>:<ChevronRight size={16}/>}
+      <span className="wb-dot" aria-hidden="true"/>Supporting files
+      <span className="badge plain">{paths.length.toLocaleString()}</span>
+    </button>
+    {visible&&<>
+      {paths.length>40&&<input className="search wide" placeholder="Find a supporting file" value={query} onChange={e=>{setQuery(e.target.value);setLimit(40)}}/>}
+      <div className="wb-paths">
+        {filtered.slice(0,limit).map(path=><button type="button" className="btn-ghost small" key={path} onClick={()=>openFolder(path)} title="Open containing folder"><FolderOpen size={14}/>{path}</button>)}
+        {!filtered.length&&<p>No matching files</p>}
+        {limit<filtered.length&&<button className="btn-link" onClick={()=>setLimit(n=>n+40)}>Show more ({filtered.length-limit} remaining)</button>}
+      </div>
+    </>}
+  </div>
+}
 export function Workbench({setImport}:{setImport:(value:{file?:string;into?:string})=>void}) {
   const { t }=useTranslation()
   const [debug,setDebug]=useState<{key:string;body:string}|null>(null)
@@ -107,6 +129,8 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
       const file=localStorage.getItem(link)
       const entry=catalog?.mods.find(x=>x.key===m.key)?.entry
       const show=expanded.includes(m.key)
+      const shownPaths=new Set(files.map(r=>r[1]))
+      const extra=show?m.files.map(f=>f.path).filter(path=>!shownPaths.has(path)):[]
       const pending=toggles.pending.has(m.key)
       const issues=files.some(([, ,s])=>['Shared','Conflict','Missing'].includes(s))
       const paused=files.filter(([, ,s])=>s==='Off').length
@@ -124,7 +148,23 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           <Toggle label={m.name} checked={m.enabled} busy={pending} disabled={locked||!!m.installer} onChange={on=>flow.setEnabled(m.key,m.name,on)}/>
         </div>
         {show&&<div className="wb-body">
-        <p className="wb-meta">Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()} · {m.files.length.toLocaleString()} {m.files.length===1?"file":"files"}</p>
+        <p className="wb-meta">Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()} · {m.files.length.toLocaleString()} {m.files.length===1?"file":"files"} total</p>
+        {categories.map(group=>{
+          const subset=files.filter(([,path])=>category(path)===group)
+          if(!subset.length)return null
+          return <div className={'wb-group wb-'+group} key={group}>
+          <GroupTitle name={group} count={subset.length}/>
+          {subset.map(([,path,status])=><div className="tools component wb-file" key={path}>
+          <button className="btn-ghost" title={path} onClick={()=>folder(m.key,path)}>
+            {/\.luau?$/i.test(path)?<FileCode2 size={16}/>:<Puzzle size={16}/>}
+            <span><strong>{path.split('/').pop()}</strong><small className="muted">{path.slice(0,path.lastIndexOf('/')+1)}</small></span>
+          </button>
+          <span className={badge(status)}>{status==='Managed'&&!m.enabled?'Mod off':status}</span>
+          <Toggle label={path} checked={status==='On'} disabled={locked||pending||!m.enabled||!['On','Off'].includes(status)} onChange={on=>change(m.key,path,on)}/>
+        </div>)}
+          </div>
+        })}
+        {scan.data&&!scan.error&&<SupportingFiles paths={extra} openFolder={path=>folder(m.key,path)}/>}
         <div className="tools wb-actions">
           <button className="btn-secondary small" onClick={()=>folder(m.key)}><FolderOpen size={15}/>Folder</button>
           <button className="btn-secondary small" onClick={()=>logs(m.name)}><FileText size={15}/>Log</button>
@@ -143,21 +183,6 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           <pre>{debug.body}</pre>
           {data?.repair.problems.filter(x=>x.key===m.key).map(x=><p key={x.path}>{x.kind} · {x.path}</p>)}
         </div>}
-        {categories.map(group=>{
-          const subset=files.filter(([,path])=>category(path)===group)
-          if(!subset.length)return null
-          return <div className={'wb-group wb-'+group} key={group}>
-          <GroupTitle name={group} count={subset.length}/>
-          {subset.map(([,path,status])=><div className="tools component wb-file" key={path}>
-          <button className="btn-ghost" title={path} onClick={()=>folder(m.key,path)}>
-            {/\.luau?$/i.test(path)?<FileCode2 size={16}/>:<Puzzle size={16}/>}
-            <span><strong>{path.split('/').pop()}</strong><small className="muted">{path.slice(0,path.lastIndexOf('/')+1)}</small></span>
-          </button>
-          <span className={badge(status)}>{status==='Managed'&&!m.enabled?'Mod off':status}</span>
-          <Toggle label={path} checked={status==='On'} disabled={locked||pending||!m.enabled||!['On','Off'].includes(status)} onChange={on=>change(m.key,path,on)}/>
-        </div>)}
-          </div>
-        })}
         </div>}
       </div>
     })}

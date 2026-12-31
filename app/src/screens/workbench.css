@@ -33,3 +33,10 @@
 .workbench .wb-dot { background:var(--category); height:8px; width:8px; border-radius:50%; flex:none }
 .workbench .wb-group .wb-file svg { color:var(--category) }
 .workbench .wb-group .mod-row + .mod-row { margin-top:6px }
+
+.workbench .wb-support { display:flex; align-items:center; gap:9px; color:var(--text-2); background:none; border:none; padding:8px 0; font-weight:600; cursor:pointer }
+.workbench .wb-support:hover { color:var(--text) }
+.workbench .wb-paths { display:grid; max-height:220px; overflow:auto; gap:2px; margin:4px 0 }
+.workbench .wb-paths .btn-ghost { justify-content:flex-start; text-align:left; overflow-wrap:anywhere; white-space:normal; height:auto; padding:6px 10px }
+.workbench .wb-paths svg { flex:none; color:var(--text-3) }
+.workbench .wb-actions { border-top:1px solid var(--border-strong); padding-top:12px; margin:8px 0 }
