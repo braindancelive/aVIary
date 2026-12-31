@@ -141,14 +141,14 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           <div className="row-thumb">{entry?<ModImage entry={entry} className="card-img"/>:<ModArt entry={{name:m.name,homepage:'',category:[],kind:m.kind,images:[]}}/>}</div>
           <button className="mod-row-main" aria-expanded={show} onClick={()=>setExpanded(old=>show?old.filter(k=>k!==m.key):[...old,m.key])}>
             <strong>{m.name}</strong>
-            <span className="muted small">{m.version} · {files.length} {files.length===1?'component':'components'}</span>
+            <span className="muted small">{m.version} · {files.length} {files.length===1?'component':'components'}{show&&<> · {m.files.length.toLocaleString()} {m.files.length===1?'file':'files'} total · Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()}</>}</span>
           </button>
           <span className={badge(state)}>{state}</span>
           <button type="button" className="btn-icon" aria-expanded={show} aria-label={'Components for '+m.name} onClick={()=>setExpanded(old=>show?old.filter(k=>k!==m.key):[...old,m.key])}>{show?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>
           <Toggle label={m.name} checked={m.enabled} busy={pending} disabled={locked||!!m.installer} onChange={on=>flow.setEnabled(m.key,m.name,on)}/>
         </div>
         {show&&<div className="wb-body">
-        <p className="wb-meta">Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()} · {m.files.length.toLocaleString()} {m.files.length===1?"file":"files"} total</p>
+        <div className="wb-tree">
         {categories.map(group=>{
           const subset=files.filter(([,path])=>category(path)===group)
           if(!subset.length)return null
@@ -165,6 +165,7 @@ export function Workbench({setImport}:{setImport:(value:{file?:string;into?:stri
           </div>
         })}
         {scan.data&&!scan.error&&<SupportingFiles paths={extra} openFolder={path=>folder(m.key,path)}/>}
+        </div>
         <div className="tools wb-actions">
           <button className="btn-secondary small" onClick={()=>folder(m.key)}><FolderOpen size={15}/>Folder</button>
           <button className="btn-secondary small" onClick={()=>logs(m.name)}><FileText size={15}/>Log</button>
