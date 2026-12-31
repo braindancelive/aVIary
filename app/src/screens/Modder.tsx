@@ -20,9 +20,9 @@ function readWatch(): string[] {
   return []
 }
 
-export function useModder(installed: Installed | null | undefined, catalog?: Catalog) {
+export function useModder(installed: Installed | null | undefined, catalog?: Catalog, enabled=true) {
   const qc = useQueryClient()
-  const sources = useQuery({ queryKey: keys.sources, queryFn: api.sources })
+  const sources = useQuery({ queryKey: keys.sources, queryFn: api.sources, enabled })
   const [watch, setWatch] = useState(readWatch)
   const [busy, setBusy] = useState('')
   const [notes, setNotes] = useState<Record<string,string>>({})
@@ -66,9 +66,10 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
     }
   })
   useEffect(() => {
+    if(!enabled)return
     const timer = window.setInterval(()=>poll.current(), 180000)
     return () => window.clearInterval(timer)
-  },[])
+  },[enabled])
   return { rows, busy, notes, check, toggle, waiting: rows.filter(r=>r.watched && r.update).length, error:sources.error }
 }
 
