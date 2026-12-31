@@ -1902,6 +1902,7 @@ pub fn run() {
             sources,
             add_source,
             set_source,
+            modder_archive,
             modder_scan,
             modder_switch,
             modder_folder,
@@ -1995,5 +1996,34 @@ async fn modder_log(app:AppState<'_>,filter:String)->Res<String>{
             }
         }
         Ok(aviary_core::paths::redact(&result))
+    }).await
+}
+
+#[tauri::command]
+async fn modder_archive(app:AppState<'_>,id:String,branch:String)->Res<String>{
+    let app=app.inner().clone();
+    blocking(move ||{
+        if branch.len()>160 || branch.split('/').any(|p|p.is_empty() || p.starts_with('.') || p.contains("..") || !p.bytes().all(|c|c.is_ascii_alphanumeric()||b"._-".contains(&c))){
+            return Err("Invalid branch name".to_string().into());
+        }
+        let _job=lock(&app.job_lock);
+        let (http,dir,url)={
+            let s=lock(&app.session);
+            let source=s.config.sources.iter().find(|x|x.id==id&&x.enabled)
+                .ok_or_else(||aviary_core::Error::NotFound(id.clone()))?;
+            let SourceKind::Github{owner,repo,..}=&source.kind else{return Err("GitHub repository required".to_string().into())};
+            if [owner,repo].iter().any(|part|part.is_empty()||part.starts_with('.')||!part.bytes().all(|c|c.is_ascii_alphanumeric()||b"-_.".contains(&c))){
+                return Err("Invalid repository".to_string().into());
+            }
+            (s.engine.http.clone(),s.dirs.cache().join("modder"),format!("https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip"))
+        };
+        std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+        let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let file=dir.join(format!("source-{stamp}.zip"));
+        if let Err(e)=http.download(&url,&[],&file,128*1024*1024,&|_,_|{}){
+            let _=std::fs::remove_file(&file);
+            return Err(e.into());
+        }
+        Ok(file.to_string_lossy().into_owned())
     }).await
 }

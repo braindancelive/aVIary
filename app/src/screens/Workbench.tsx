@@ -31,7 +31,7 @@ export function Workbench({open}:{open:(key:string)=>void}) {
     try {await fn()}catch(e){setError(toUiError(e).detail)}finally{setBusy(false)}
   }
   function logs(q:string){
-    setTerm(q)
+    setTerm(q);document.getElementById('modder-log')?.scrollIntoView({block:'center'})
     void act(async()=>setLog(await invoke<string>('modder_log',{filter:q})||'No matching lines in recent logs.'))
   }
   function folder(key:string,path?:string){void act(()=>invoke('modder_folder',{key,path:path??null}))}
@@ -67,7 +67,7 @@ export function Workbench({open}:{open:(key:string)=>void}) {
       <ModLists empty={!mods.length}/>
     </section>
     <section className="panel">
-      <div className="tools"><strong>VISE log</strong><input placeholder="Filter by name or error" value={term} onChange={e=>setTerm(e.target.value)}/><button className="btn-secondary" onClick={()=>logs(term)}>Read latest</button></div>
+      <div className="tools"><strong id="modder-log">VISE log</strong><input placeholder="Filter by name or error" value={term} onChange={e=>setTerm(e.target.value)}/><button className="btn-secondary" onClick={()=>logs(term)}>Read latest</button></div>
       {log&&<pre>{log}</pre>}
     </section>
     <section className="panel">
@@ -78,6 +78,7 @@ export function Workbench({open}:{open:(key:string)=>void}) {
       const file=localStorage.getItem(link)
       return <details key={m.key}>
         <summary>{m.name} · {m.version} <small>{m.enabled?'On':'Off'} · {files.length} components</small></summary>
+        <p>Installed {m.installed_at} · {m.files.length} files</p>
         <div className="tools">
           {!m.installer&&<button className="btn-secondary" disabled={locked||toggles.pending.has(m.key)} onClick={()=>flow.setEnabled(m.key,m.name,!m.enabled)}>{m.enabled?'Disable mod':'Enable mod'}</button>}
           <button className="btn-secondary" onClick={()=>folder(m.key)}>Folder</button>
@@ -85,9 +86,9 @@ export function Workbench({open}:{open:(key:string)=>void}) {
           <button className="btn-secondary" disabled={locked} onClick={()=>flow.restorePrevious(m.key,m.name)}>Rollback</button>
           <button className="btn-secondary" onClick={()=>void act(async()=>{
             const path=await pick({multiple:false,filters:[{name:'Build',extensions:['zip','luau','dll','asi']}]})
-            if(path){localStorage.setItem(link,path);setImport({file:path,into:m.key})}
+            if(path){localStorage.setItem(link,path);setImport({file:path,into:m.key.startsWith("local/")?m.key:undefined})}
           })}>Link local build</button>
-          {file&&<button className="btn-secondary" title={file} onClick={()=>setImport({file,into:m.key})}>Review linked build</button>}
+          {file&&<button className="btn-secondary" title={file} onClick={()=>setImport({file,into:m.key.startsWith("local/")?m.key:undefined})}>Review linked build</button>}
         </div>
         {files.map(([,path,status])=><div className="tools component" key={path}>
           <button className="btn-ghost" onClick={()=>folder(m.key,path)}>{path}</button>
