@@ -1,4 +1,4 @@
-// The renderer supplies a file fingerprint and a proposed key, never a path to write.
+// The renderer supplies a file fingerprint and a proposed change, never a path to write.
 use std::{collections::{BTreeMap, HashSet}, fs, io::{Read, Write}, path::{Path, PathBuf}};
 use aviary_core::crypto::sha256_bytes;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,8 @@ pub(crate) struct Change {
     line: usize,
     old: String,
     new: String,
+    pub(crate) open: Option<bool>,
+    document: Option<String>,
 }
 #[derive(Serialize, Default)]
 pub(crate) struct ResultSet {
@@ -142,21 +144,41 @@ pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:O
     }
     for dir in roots {walk(&dir,9,&mut paths,&mut seen,&mut report.skipped);}
     let mut remaining=24_000_000usize;
-    for (p,(owner,on)) in paths {
+    let mut ordered:Vec<_>=paths.into_iter().collect();
+    ordered.sort_by_key(|(p,_)|{
+        let n=p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        if n=="truekeys.ini" || n=="homestead-settings.tsv" {0}
+        else if n.contains("bind") || n.contains("key") || n.contains("control"){1}
+        else if n.ends_with(".json"){4}
+        else if n.ends_with(".lua") || n.ends_with(".luau"){3}
+        else {2}
+    });
+    for (p,(owner,on)) in ordered {
         let Some(mut src)=load(&p) else{report.skipped+=1;continue;};
         let path=p.to_string_lossy().replace('\\',"/");
         let tk=path.to_ascii_lowercase().ends_with("/truekeys.ini");
         let fingerprint=|s:&str|sha256_bytes(format!("{path}\0{s}").as_bytes());
         if let Some(c)=&change && c.id==fingerprint(&src) && report.backup.is_none(){
-            if !on || !seen.contains(p.parent().unwrap_or(Path::new(""))) {return Err("Outside active folders or disabled".into());}
-            let next=change_line(&p,&src,c,tk)?;
+            if !seen.contains(p.parent().unwrap_or(Path::new(""))) || !config(&p) {return Err("Outside scan folders".into());}
+            if c.open==Some(true) {
+                return Ok(ResultSet{files:vec![(path.clone(),owner,c.id.clone(),on,src)],..Default::default()});
+            }
+            if !on {return Err("Disabled mod".into());}
+            let next=if let Some(doc)=&c.document {
+                let ext=p.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+                if !matches!(ext.as_str(),"ini"|"cfg"|"toml"|"conf"|"json"|"tsv") || doc.len()>1_048_576 || doc.trim().is_empty() || doc.contains('\0'){
+                    return Err("Invalid or unsupported configuration".into());
+                }
+                if ext=="json" {serde_json::from_str::<serde_json::Value>(doc.trim_start_matches('\u{feff}')).map_err(|e|e.to_string())?;}
+                doc.clone()
+            } else {change_line(&p,&src,c,tk)?};
             report.backup=Some(commit(&p,&src,&next)?);
             src=next;
         }
         if src.len()>remaining {report.skipped+=1;continue;}
         remaining-=src.len();
         let filtered=if path.to_ascii_lowercase().ends_with(".json") {
-            if let Ok(mut json)=serde_json::from_str::<serde_json::Value>(&src){
+            if let Ok(mut json)=serde_json::from_str::<serde_json::Value>(src.trim_start_matches('\u{feff}')){
                 key_json(&mut json,false);
                 json.to_string()
             }else{ report.skipped+=1; continue; }

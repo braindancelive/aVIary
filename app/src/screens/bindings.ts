@@ -1,3 +1,5 @@
+import {parseTree} from 'jsonc-parser'
+const noise=/monkey|turkey|api.?key|private|secret|license|token|password|(?:waits?|timeout|delay|cooldown|duration|enabled|repeat|interval|pressed|count|held|state|debounce)(?:_?ms)?$/i
 export const rows=[
  'Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12',
  'Tilde 1 2 3 4 5 6 7 8 9 0 Minus Equals Backspace',
@@ -23,21 +25,33 @@ export function parse(path:string,source:string,mod:string):Binding[]{
  const out:Binding[]=[]
  if(/\.json$/i.test(path)){
   try{
-   const visit=(v:unknown,chain:string[],depth:number)=>{
-    if(depth>15||out.length>1024)return
-    if(v&&typeof v==='object'){
-     for(const [k,val] of Object.entries(v))visit(val,[...chain,k],depth+1)
-     return
+   const clean=source.replace(/^\uFEFF/,'')
+   JSON.parse(clean)
+   const root=parseTree(clean)
+   const visit=(node:NonNullable<typeof root>,chain:string[])=>{
+    if(chain.length>15||out.length>=1024)return
+    if(node.type==='object'){
+     for(const prop of node.children||[]){
+      const [k,v]=prop.children||[]
+      if(k&&v&&!noise.test(k.value))visit(v,[...chain,k.value])
+     }
+    }else if(node.type==='array'){
+     node.children?.forEach((v,i)=>visit(v,[...chain,String(i)]))
+    }else{
+     if(!chain.some(k=>/^(controls|keys|bindings|hotkeys|shortcuts|keybinds|keyboard)$/i.test(k)||/(?:key|keycode|keybind|binding|shortcut)\d*$/i.test(k)||/^key(?:_|[A-Z])/.test(k)))return
+     const raw=String(node.value), numeric=node.type==='number'
+     const key=numeric?(node.value>6?vk[node.value]:undefined):normal(raw)
+     if(!key)return
+     const pos=source.length-clean.length+node.offset+(numeric?0:1)
+     const line=source.slice(0,pos).split('\n').length
+     const start=pos-source.lastIndexOf('\n',pos-1)-1
+     const format=numeric?(/virtualkey|vkcode/i.test(chain.at(-1)||'')?'vk':'reference'):source.slice(pos,pos+raw.length)===raw?'named':'reference'
+     out.push({mod,key,action:chain.join(' / '),scope:chain[0]||'Global',path,line,start,raw,format})
     }
-    const action=chain.join(' / ')
-    if(!/(?:key(?:code|bind|s)?|binding|shortcut|hotkey|controls)/i.test(action)||/token|api.?key|password|private|secret|license/i.test(action))return
-    const raw=String(v)
-    const key=typeof v==='number'?vk[v]:normal(raw)
-    if(key)out.push({mod,key,action,scope:chain[0]||'Global',path,line:0,start:0,raw,format:'reference'})
    }
-   visit(JSON.parse(source.replace(/^\uFEFF/,'')),[],0)
+   if(root)visit(root,[])
    return out
-  }catch{ /* partial or commented JSON uses the line reader */ }
+  }catch{return []}
  }
  const tk=/(^|\/)truekeys\.ini$/i.test(path)
  const hs=/homestead-settings\.tsv$/i.test(path)
@@ -53,7 +67,7 @@ export function parse(path:string,source:string,mod:string):Binding[]{
   }
   if(script){
    for(const hit of line.matchAll(/\b(?:is_key_down|is_key_pressed|key_down|key_pressed)\s*\(\s*(0x[\da-f]+|\d+)\s*\)/gi))
-    add(hit[1],'Script input',hit.index,'reference')
+    add(hit[1],'Script input',hit.index+hit[0].indexOf(hit[1]),'reference')
    return
   }
   if(tk){
@@ -66,16 +80,16 @@ export function parse(path:string,source:string,mod:string):Binding[]{
   if(!h)return
   const field=h[2].trim()
   if(!/(?:key(?:bind|code)?|hotkey|shortcut|binding)\d*$/i.test(field)&&!/^(?:key|hotkey|bind)(?:_|[A-Z])/.test(field)&&!/^(keys|keybinds|bindings|hotkeys)$/i.test(scope))return
-  if(/monkey|turkey|api.?key|private|secret|license|token|password/i.test(field))return
+  if(noise.test(field))return
   const number=/^(0x[\da-f]+|\d{2,})$/i.test(h[3])
   const isVK=/^0x/i.test(h[3])||/vk|virtualkey/i.test(field)
-  const readonly=!line.includes('=')||/^[0-9]$/.test(h[3])&&!h[1].match(/["']/)||hs||/\.json$/i.test(path)||(number&&!isVK)
+  const readonly=!line.includes('=')||hs||(number&&!isVK)
   add(h[3],field,h[1].length,readonly?'reference':number?'vk':'named')
  })
  return out
 }
 export function edit(source:string,b:Binding,to:string,all:Binding[]){
- if(b.format==='reference'||!keys.includes(to)||b.key===to)throw Error('Choose a different supported key.')
+ if(b.off||b.format==='reference'||!keys.includes(to)||b.key===to)throw Error('Choose a different supported key.')
  if(b.format==='truekeys'&&all.some(a=>a.path===b.path&&a.scope===b.scope&&a.key===to))throw Error('TrueKeys already defines this key in '+b.scope+'. Choose another.')
  let value=to
  if(b.format==='vk'){

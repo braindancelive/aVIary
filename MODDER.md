@@ -1,3 +1,7 @@
+## 0.1.27 · Browse and edit bindings
+
+Select a key or expand a mod. Rebind supports named JSON settings alongside simple INI-style assignments and TrueKeys contexts. Open file loads the original in CodeMirror 6 at the matching value. Use Ctrl+F to search. Close the game before saving. JSON syntax is checked, but mod-specific settings still need testing. Code and disabled mods open read-only. Documented and catalogue defaults have no associated file. The scanner prioritizes input configurations and skips timing settings.
+
 ## 0.1.26 · Mod Settings
 
 Open Modder → Mod Settings → Mod keybinds. Scans the active installation, mod inventory and supported local settings automatically. Use Rescan after an external edit. Select a key to inspect all detected uses, including TrueKeys contexts. Shared keys indicate possible overlaps. Registry claims and the Homestead H default are references.

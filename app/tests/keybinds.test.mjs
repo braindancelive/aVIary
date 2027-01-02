@@ -18,3 +18,11 @@ test('recognise script, JSON and virtual key config without rewriting the script
  assert.equal(list[0].key,'H')
  assert.equal(edit(source,list[0],'F10',list),source.replace('0x48','0x79'))
 })
+test('target only the chosen JSON token and ignore non-input data',()=>{
+ const src='\uFEFF{\r\n  "bindings": {"menu": "F3", "run": "F3"},\r\n  "market":{"Key Lento":[96]}\r\n}'
+ const list=parse('config.json',src,'Test')
+ assert.equal(list.length,2)
+ assert.equal(list[1].line,2)
+ assert.equal(edit(src,list[1],'F8',list),src.replace('"run": "F3"','"run": "F8"'))
+ assert.equal(parse('modmee.ini','key_waits=1\nkey_delay=96','Test').length,0)
+})

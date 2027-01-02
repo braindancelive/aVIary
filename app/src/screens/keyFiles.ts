@@ -78,7 +78,7 @@ export async function save(s:Source,next:string){
  return backup
 }
 
-export type Change={id:string;line:number;old:string;new:string}
+export type Change={id:string;line:number;old:string;new:string;open?:boolean;document?:string}
 export type NativeReport={files:[string,string,string,boolean,string][];backup?:string;skipped:number}
 export function fromNative(report:NativeReport,initial:Owner[]):Scan{
  const owners=[...initial],list:Binding[]=[],nativeFiles=new Map<string,{source:string;id:string}>()

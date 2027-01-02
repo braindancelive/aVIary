@@ -2066,7 +2066,7 @@ async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>) -> Res<
         let s = lock(&app.session);
         let builds = s.builds_offline();
         let target = s.target(&builds, None)?;
-        if change.is_some() {
+        if change.as_ref().is_some_and(|c| c.open != Some(true)) {
             s.engine.guard(target).map_err(UiError::from)?;
         }
         let roots = target.roots();
