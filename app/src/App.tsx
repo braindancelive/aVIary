@@ -10,6 +10,7 @@ import { Dialog } from './components/Dialog'
 import { TitleBar } from './components/TitleBar'
 import { UpdateNotice } from './update/UpdateNotice'
 import { FlowProvider } from './flow/Flow'
+import { SameModsProvider } from './components/SameMods'
 import { useFlow } from './flow/context'
 import { listen } from '@tauri-apps/api/event'
 import { parseLink } from './links'
@@ -46,7 +47,9 @@ export default function App() {
   else
     return (
       <FlowProvider>
-        <Shell />
+        <SameModsProvider>
+          <Shell />
+        </SameModsProvider>
       </FlowProvider>
     )
   return (

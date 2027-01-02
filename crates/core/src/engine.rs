@@ -15,7 +15,7 @@ use crate::crypto::sha256_file;
 use crate::error::{Error, Result};
 use crate::guess::PROXY_NAMES;
 use crate::library::{self, Item};
-use crate::model::{BuildDef, ModKind, ModVersion, compare_versions, localized};
+use crate::model::{BuildDef, ModKind, ModVersion, Requirement, compare_versions, localized};
 use crate::net::{Cancel, Http, Progress};
 use crate::paths::{DataDirs, RootToken, Roots, TokenPath};
 use crate::rules::{self, Placement};
@@ -323,6 +323,49 @@ impl Engine {
         InstallState::load(&self.dirs, &t.install.id)
     }
 
+    /// The folder to show for a mod: where its plugin is, or else its script, or else its first file.
+    /// Without a mod: the folder most mods that are on are in, which is VISE's plugins folder once
+    /// VISE is on. The mods folder when there is nothing to go by.
+    pub fn folder_to_show(&self, t: Target, key: Option<&str>) -> Result<PathBuf> {
+        let state = self.state(t)?;
+        let roots = t.roots();
+        let of = |m: &InstalledMod| -> Option<PathBuf> {
+            let with = |ext: &[&str]| {
+                m.files
+                    .iter()
+                    .filter(|f| {
+                        let rel = f.path.rel.to_lowercase();
+                        ext.iter().any(|x| rel.ends_with(x))
+                    })
+                    .min_by_key(|f| f.path.rel.matches('/').count())
+            };
+            let f = with(&[".asi", ".dll"])
+                .or_else(|| with(&[".luau", ".lua"]))
+                .or(m.files.first())?;
+            let dir = f.path.resolve(&roots).parent()?.to_path_buf();
+            dir.is_dir().then_some(dir)
+        };
+        let found = match key {
+            Some(k) => of(state.mods.get(k).ok_or_else(|| Error::NotFound(k.into()))?),
+            None => {
+                let mut count: BTreeMap<PathBuf, usize> = BTreeMap::new();
+                for dir in state.mods.values().filter(|m| m.enabled).filter_map(of) {
+                    *count.entry(dir).or_default() += 1;
+                }
+                // The mods folder wins a draw.
+                count
+                    .into_iter()
+                    .max_by_key(|(dir, n)| (*n, *dir == roots.mods))
+                    .map(|(dir, _)| dir)
+            }
+        };
+        Ok(found.unwrap_or(if roots.mods.is_dir() {
+            roots.mods
+        } else {
+            roots.exe
+        }))
+    }
+
     /// Refuses to change anything while the game runs.
     pub fn guard(&self, t: Target) -> Result<()> {
         // A fork may have renamed the program (`vodka-next.exe`): that name counts too.
@@ -457,27 +500,42 @@ impl Engine {
                 .get(&si.helper)
                 .map(|c| c.entry.name.clone())
                 .unwrap_or_else(|| si.helper.clone());
-            let mut mods: Vec<String> = plan
+            // The mods that may move, with what each needs and its name.
+            let mut may: Vec<(String, Vec<String>, String)> = plan
                 .steps
                 .iter()
                 .filter(|s| s.action != Action::Nothing)
                 .filter_map(|s| catalog.get(&s.key))
-                .filter(|cm| {
-                    cm.entry
-                        .requires
-                        .iter()
-                        .any(|r| helper_key(&cm.source_id, &r.id) == si.helper)
+                .map(|cm| {
+                    let needs = cm.entry.requires.iter();
+                    let needs = needs.map(|r| helper_key(&cm.source_id, &r.id)).collect();
+                    (cm.key.clone(), needs, cm.entry.name.clone())
                 })
-                .map(|cm| cm.entry.name.clone())
                 .collect();
-            mods.extend(
+            may.extend(
                 state
                     .mods
                     .values()
-                    .filter(|m| m.enabled && m.host.is_none() && m.requires.contains(&si.helper))
+                    .filter(|m| m.enabled && m.host.is_none())
                     .filter(|m| movable(m.files.iter().map(|f| &f.path)))
-                    .map(|m| m.name.clone()),
+                    .map(|m| (m.key.clone(), m.requires.clone(), m.name.clone())),
             );
+            // Those that need the helper, and the add-ons of those.
+            let mut going: HashSet<String> = HashSet::from([si.helper.clone()]);
+            let mut mods: Vec<String> = vec![];
+            loop {
+                let (go, stay): (Vec<_>, Vec<_>) = may
+                    .into_iter()
+                    .partition(|(_, needs, _)| needs.iter().any(|r| going.contains(r)));
+                may = stay;
+                if go.is_empty() {
+                    break;
+                }
+                for (key, _, name) in go {
+                    going.insert(key);
+                    mods.push(name);
+                }
+            }
             mods.sort();
             mods.dedup();
             let off = state
@@ -713,8 +771,13 @@ impl Engine {
                 source: cm.source_name.clone(),
             });
         }
-        // Helpers first.
-        for req in &cm.entry.requires {
+        // Helpers first, and before those the loader of a build that loads no mods by itself. A list
+        // that does not have the loader yet is no reason to refuse the mod.
+        let loader = loader_for(t.build, catalog, &cm.key).map(|l| Requirement {
+            id: l.entry.id.clone(),
+            min: None,
+        });
+        for req in loader.iter().chain(&cm.entry.requires) {
             let dep = catalog
                 .resolve_requirement(&cm.source_id, &req.id)
                 .ok_or_else(|| {
@@ -1192,6 +1255,11 @@ impl Engine {
                         &mut report,
                     )?;
                     provide_files(&mut m, catalog);
+                    if let Some(l) = loader_for(t.build, catalog, &s.key)
+                        && !m.requires.contains(&l.key)
+                    {
+                        m.requires.push(l.key.clone());
+                    }
                     // A helper that is in as a copy of the same project: the mod needs that copy.
                     let swaps: Vec<(usize, String)> = m
                         .requires
@@ -3273,6 +3341,13 @@ fn replaced_by(cm: &CatalogMod, state: &InstallState) -> Vec<String> {
         .collect()
 }
 
+/// The mod that makes `build` load mods, for every mod but that one itself.
+fn loader_for<'c>(build: &BuildDef, catalog: &'c Catalog, key: &str) -> Option<&'c CatalogMod> {
+    catalog
+        .resolve_requirement(crate::catalog::OFFICIAL_ID, build.loader.as_deref()?)
+        .filter(|l| l.key != key)
+}
+
 /// The key of helper `id` as `requires` holds it for a mod from `source`.
 /// A mod the player added (a repo or a file) names helpers of the official list.
 pub(crate) fn helper_key(source: &str, id: &str) -> String {
@@ -3298,12 +3373,23 @@ fn movable<'a>(mut files: impl Iterator<Item = &'a TokenPath>) -> bool {
 }
 
 /// The copy of a helper a mod should run on now: one that a mod that is on brings, of a helper this mod
-/// needs. `None`: it runs on the helper itself.
+/// needs. An add-on goes where the mod it needs goes: Kerosene's add-ons name Kerosene, not ViceHook.
+/// `None`: it runs on the helper itself.
 fn wanted_host(state: &InstallState, m: &InstalledMod) -> Option<HostRecord> {
-    if m.installer.is_some() {
+    host_of(state, m, &mut vec![])
+}
+
+/// [`wanted_host`]; `seen`: the mods on the way here, for mods that need each other.
+fn host_of<'a>(
+    state: &'a InstallState,
+    m: &'a InstalledMod,
+    seen: &mut Vec<&'a str>,
+) -> Option<HostRecord> {
+    if m.installer.is_some() || seen.contains(&m.key.as_str()) {
         return None;
     }
-    m.requires.iter().find_map(|r| {
+    seen.push(&m.key);
+    let direct = m.requires.iter().find_map(|r| {
         let (p, pr) = state.provider(r)?;
         // A mod already on a copy was movable when it moved; its files are no longer where they were.
         if p.key == m.key || (m.host.is_none() && !can_move(m, pr)) {
@@ -3315,6 +3401,13 @@ fn wanted_host(state: &InstallState, m: &InstalledMod) -> Option<HostRecord> {
             plugins: pr.plugins.clone(),
             files: vec![],
             moves: pr.moves.clone(),
+        })
+    });
+    direct.or_else(|| {
+        m.requires.iter().find_map(|r| {
+            let h = host_of(state, state.mods.get(r).filter(|d| d.enabled)?, seen)?;
+            let (p, pr) = state.provider(&h.helper)?;
+            (p.key != m.key && (m.host.is_some() || can_move(m, pr))).then_some(h)
         })
     })
 }

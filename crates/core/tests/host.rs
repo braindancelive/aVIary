@@ -298,6 +298,35 @@ impl World {
                     )],
                 ),
                 entry(
+                    "kero-addon",
+                    "KeroAddon",
+                    ModKind::Mod,
+                    &[],
+                    &[("kerosene", None)],
+                    vec![version(
+                        "1.0.0",
+                        zip(
+                            &z.join("keroaddon.zip"),
+                            &[("Addon.asi", b"addon"), ("Addon/names.txt", b"names")],
+                        ),
+                        &[("Addon.asi", "{mods}/"), ("Addon/**", "{mods}/Addon/")],
+                        &[],
+                    )],
+                ),
+                entry(
+                    "hud-data",
+                    "HudData",
+                    ModKind::Mod,
+                    &[],
+                    &[("hud-dll", None)],
+                    vec![version(
+                        "1.0.0",
+                        zip(&z.join("huddata.zip"), &[("hud/a.json", b"{}")]),
+                        &[("hud/**", "{mods}/hud/")],
+                        &[],
+                    )],
+                ),
+                entry(
                     "luau-thing",
                     "LuauThing",
                     ModKind::Mod,
@@ -1172,4 +1201,72 @@ fn a_vise_mod_installed_while_bbc_mods_is_on_needs_no_vise() {
                 .next()
                 .is_none()
     );
+}
+
+#[test]
+fn an_add_on_goes_where_the_mod_it_needs_goes() {
+    let w = World::new();
+    let bin = w.bin();
+    // On ViceHook first: both in the mods folder. VISE takes both over.
+    w.install("kero-addon");
+    assert!(bin.join("mods/Addon.asi").is_file());
+    let plan = w
+        .engine
+        .plan_install(w.t(), &w.catalog, "vise", None)
+        .unwrap();
+    assert!(plan.warnings.iter().any(|x| matches!(
+        x,
+        PlanWarning::Host { mods, .. } if *mods == ["KeroAddon", "Kerosene"]
+    )));
+    let r = w.install("vise");
+    let mut moved = r.moved_on["VISE"].clone();
+    moved.sort();
+    assert_eq!(moved, ["KeroAddon", "Kerosene"]);
+    assert!(bin.join("plugins/Addon.asi").is_file());
+    assert!(bin.join("plugins/Addon/names.txt").is_file());
+    assert!(!bin.join("mods/Addon.asi").exists());
+    // And back when VISE goes.
+    w.engine.uninstall(w.t(), "vise", false).unwrap();
+    assert!(bin.join("mods/Kerosene.asi").is_file());
+    assert!(bin.join("mods/Addon.asi").is_file());
+    assert!(!bin.join("plugins/Addon.asi").exists());
+}
+
+#[test]
+fn an_add_on_installed_while_vise_is_on_goes_to_its_plugins_folder() {
+    let w = World::new();
+    w.install("vise");
+    w.install("kero-addon");
+    assert!(w.bin().join("plugins/Kerosene.asi").is_file());
+    assert!(w.bin().join("plugins/Addon.asi").is_file());
+    assert!(!w.bin().join("mods/Addon.asi").exists());
+}
+
+#[test]
+fn files_for_a_mod_that_stays_in_the_mods_folder_stay_there_too() {
+    let w = World::new();
+    w.install("vise");
+    w.install("hud-data");
+    assert!(w.bin().join("mods/Hud.dll").is_file());
+    assert!(w.bin().join("mods/hud/a.json").is_file());
+}
+
+#[test]
+fn show_folder_opens_where_the_mod_is() {
+    let w = World::new();
+    let show = |key: Option<&str>| w.engine.folder_to_show(w.t(), key).unwrap();
+    w.install("kero-addon");
+    assert_eq!(show(Some("kerosene")), w.bin().join("mods"));
+    assert_eq!(show(None), w.bin().join("mods"));
+    // VISE takes them over, and its own plugins are there as well (#110).
+    w.install("vise");
+    assert_eq!(show(Some("kerosene")), w.bin().join("plugins"));
+    assert_eq!(show(Some("kero-addon")), w.bin().join("plugins"));
+    assert_eq!(show(None), w.bin().join("plugins"));
+    // Switched off, a mod is still shown.
+    w.engine
+        .set_enabled(w.t(), "kero-addon", false, false, &[])
+        .unwrap();
+    assert_eq!(show(Some("kero-addon")), w.bin().join("plugins"));
+    assert!(w.engine.folder_to_show(w.t(), Some("nope")).is_err());
 }

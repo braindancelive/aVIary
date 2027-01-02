@@ -237,7 +237,8 @@
     "kept": "versie vastgehouden",
     "runsOn": "draait op {{host}}",
     "replacedBy": "vervangen door {{name}}",
-    "offFor": "uit zolang {{host}} aan staat"
+    "offFor": "uit zolang {{host}} aan staat",
+    "upToDate": "Al je mods zijn up-to-date."
   },
   "settings": {
     "title": "Instellingen",
@@ -540,6 +541,31 @@
     "testVersionsOff": "Geen testversies meer",
     "testVersionsHelp": "Versies die de maker op GitHub als voorlopig aanduidt.",
     "noMod": "Geen mod gevonden. Klopt de link, en heeft de maker er onder Releases een .zip, .asi, .dll of .luau bij gezet?",
-    "looking": "Bestand bekijken"
+    "looking": "Bestand bekijken",
+    "submit": "Voorstellen voor de modlijst",
+    "submitHelp": "Opent het formulier op GitHub met deze mod al ingevuld. Als de beheerders van aVIary hem toevoegen, vindt iedereen hem in Ontdekken."
+  },
+  "same": {
+    "title": "Dezelfde mods in al je games",
+    "help": "Wat je installeert, bijwerkt of aan- en uitzet in de game die je gebruikt, gebeurt ook in je andere games. Mods die je verwijdert, gaan daar alleen uit.",
+    "askTitle": "Je games gelijk maken?",
+    "askText": "Je andere games krijgen de mods van {{game}}. Er wordt daar niets verwijderd.",
+    "askYes": "Gelijk maken",
+    "goesOn": "Gaat aan: {{names}}",
+    "goesOff": "Gaat uit: {{names}}",
+    "already": "Heeft al dezelfde mods.",
+    "on": "Je andere games volgen deze.",
+    "busy": "Je andere games krijgen dezelfde mods…",
+    "done": "Je andere games hebben dezelfde mods.",
+    "now": "Nu gelijk maken",
+    "notOn": "Niet gelijk in {{game}}:",
+    "why": {
+      "not_in_list": "deze versie staat niet meer in een modlijst",
+      "broken": "werkt niet met deze build",
+      "own_installer": "heeft een eigen installer, die je per game uitvoert",
+      "blocked": "kan hier niet geïnstalleerd worden ({{detail}})",
+      "conflict": "kan niet samen aan met {{detail}}",
+      "failed": "installeren ging mis ({{detail}})"
+    }
   }
 }

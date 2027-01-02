@@ -124,6 +124,30 @@ export interface Boot {
   americas_choice: 'imported' | 'declined' | null
   americas_launcher_exe: boolean
   sources_enabled: boolean
+  /** Changes in one game are made in the others too. */
+  same_mods: boolean
+}
+
+/** What making a game the same would do there, by name. */
+export interface SameDifference {
+  id: string
+  label: string
+  on: string[]
+  off: string[]
+  error: UiError | null
+}
+
+export interface SameResult {
+  id: string
+  label: string
+  changed: string[]
+  skipped: {
+    key: string
+    name: string
+    why: 'not_in_list' | 'broken' | 'own_installer' | 'blocked' | 'conflict' | 'failed'
+    detail?: string
+  }[]
+  error: UiError | null
 }
 
 export interface Detected {
@@ -194,6 +218,7 @@ export interface InstalledMod {
 
 export interface InstallState {
   mods: Record<string, InstalledMod>
+  install_id: string
   safe_mode: { ours: string[]; foreign: string[]; since: string } | null
   pinned?: string[]
 }
@@ -369,6 +394,7 @@ export const api = {
     first_run_done?: boolean
     safety_notice_seen?: boolean
     americas_declined?: boolean
+    same_mods?: boolean
   }) => invoke<Boot>('set_prefs', { prefs }),
   americasPreview: () => invoke<AlImport | null>('americas_preview'),
   americasImport: () => invoke<Boot>('americas_import'),
@@ -420,6 +446,8 @@ export const api = {
   switchList: (name: string) => invoke<Report>('switch_list', { name }),
   exportList: (name: string) => invoke<SharedCodes>('export_list', { name }),
   importPreview: (text: string) => invoke<ImportPreview>('import_preview', { text }),
+  sameModsPreview: () => invoke<SameDifference[]>('same_mods_preview'),
+  sameModsNow: () => invoke<SameResult[]>('same_mods_now'),
   otherInstallLists: () => invoke<InstallList[]>('other_install_lists'),
   launchProgram: (key: string, index: number) => invoke<void>('launch_program', { key, index }),
   /** Says whether the mod is there once its installer closed; null when the list does not tell what to look for. */
@@ -433,7 +461,8 @@ export const api = {
   safeMode: (on: boolean) => invoke<void>('safe_mode', { on }),
   fix: (key: string) => invoke<Report>('fix', { key }),
   play: () => invoke<boolean>('play'),
-  openModsFolder: () => invoke<void>('open_mods_folder'),
+  /** The folder a mod is in; without one, the folder most mods are in. */
+  openModsFolder: (key?: string) => invoke<void>('open_mods_folder', { key: key ?? null }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   sources: () => invoke<SourceView[]>('sources'),
   addSource: (url: string, publicKey?: string) => invoke<SourceView[]>('add_source', { url, publicKey: publicKey ?? null }),
