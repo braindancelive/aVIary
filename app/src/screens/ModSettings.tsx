@@ -1,11 +1,11 @@
-import {invoke,Channel} from '@tauri-apps/api/core'
-import {useEffect,useState,useRef,lazy,Suspense} from 'react'
+import {readOriginal,saveChange,subscribe} from './keyDiscovery'
+import {useEffect,useMemo,useState,useRef,lazy,Suspense} from 'react'
 import type {Installed,Catalog} from '../api'
 import {ModArt,ModImage} from '../components/Visuals'
 import {ChevronDown,ChevronRight} from 'lucide-react'
 import {friendly} from './preferences'
-import {evidence,type Evidence,keys,edit,rows,parse,type Binding} from './bindings'
-import {fromNative,type NativeReport,type Change,defaults,scan,save,type Folder,type Scan,type Owner} from './keyFiles'
+import {type Evidence,keys,edit,rows,parse,type Binding} from './bindings'
+import {defaults,scan,save,type Folder,type Scan,type Owner} from './keyFiles'
 import './ModSettings.css'
 
 const ConfigEditor=lazy(()=>import('./ConfigEditor'))
@@ -19,14 +19,20 @@ function reason(b:Binding){
  if(/^\d+$/.test(b.raw))return 'Unverified numeric key code · edit manually'
  return 'Custom format · edit manually'
 }
-const pending=new Map<string,Promise<Evidence>>()
+function Batch<T>({values,render}:{values:T[];render:(v:T,i:number)=>React.ReactNode}){
+ const [limit,setLimit]=useState(24)
+ return <>{values.slice(0,limit).map(render)}{values.length>limit&&<button onClick={()=>setLimit(n=>n+60)}>Show more · {values.length-limit} remaining</button>}</>
+}
 export function ModSettings({installed,catalog}:{installed?:Installed|null;catalog?:Catalog}){
+ const owners=useMemo(()=>{
  const owners:Owner[]=Object.values(installed?.state.mods||{}).sort((a,b)=>a.name.localeCompare(b.name)).map(m=>{
   const entry=catalog?.mods.find(c=>c.key===m.key)?.entry
   return {id:m.key,version:m.version,name:m.name,enabled:m.enabled,files:m.files,declared:entry?.claims?.hotkeys||[],
    art:entry?<ModImage entry={entry} className="card-img"/>:<ModArt entry={{name:m.name,homepage:'',category:[],kind:m.kind,images:[]}}/>}
  })
  for(const m of installed?.foreign||[])owners.push({name:m.name,enabled:m.enabled,files:[{path:m.path}],declared:[],unmanaged:true})
+ return owners
+ },[installed,catalog])
  return <KeyPanel native key={JSON.stringify([installed?.mods_dir,Object.values(installed?.state.mods||{}).map(m=>[m.key,m.enabled,m.version])])} initial={owners} where={installed?.mods_dir}/>
 }
 export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:string;native?:boolean}){
@@ -48,24 +54,45 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
  const [search,setSearch]=useState('')
  const [progress,setProgress]=useState<number>()
  const [reports,setReports]=useState<Record<string,Evidence>>({})
- const [open,setOpen]=useState<string[]>([])
- const epoch=useRef(0)
+ const [other,setOther]=useState(false)
+ const unsubscribe=useRef<()=>void>(()=>{})
+ const percent=useRef<HTMLSpanElement>(null)
+ const latest=useRef(0)
+ const jobId=JSON.stringify([where,initial.map(m=>[m.id,m.version,m.enabled,m.name,m.files.length])])
  const packages=initial.filter(o=>o.id&&!o.unmanaged)
+ const configOwners=useMemo(()=>{
+  const index=new Map<string,Owner|null>()
+  for(const m of packages)for(const leaf of reports[m.id!]?.configs||[])index.set(leaf,index.has(leaf)?null:m)
+  return index
+ },[reports,initial])
  function associate(path:string){
   const leaf=path.split('/').pop()!.toLowerCase()
   if(/^(config|settings|controls|keys|bindings|hotkeys)\./i.test(leaf))return
   if(progress!=null&&progress<100)return
-  const hits=packages.filter(m=>reports[m.id!]?.configs.includes(leaf))
-  if(hits.length===1)return hits[0]
+  return configOwners.get(leaf)
  }
- const all=(data?.list||defaults(initial,[])).map(b=>{
+ const all=useMemo(()=>(data?.list||defaults(initial,[])).map(b=>{
   const m=b.owner?undefined:associate(b.path)
   return m?{...b,owner:m.id,mod:m.name,off:b.off||!m.enabled}:b
- })
- const active=all.filter(b=>!b.off&&!b.hint)
- const counts=(k:string)=>active.filter(b=>b.key.toLowerCase()===k.toLowerCase())
- const overlap=(k:string)=>new Set(counts(k).map(b=>b.mod)).size>1
- const filtered=all.filter(b=>!b.hint&&(disabled||!b.off)&&(!scope||b.scope===scope)&&(!shared||overlap(b.key))&&(!key||key===b.key)&&[b.path,b.action,b.mod,b.scope,b.key].join(' ').toLowerCase().includes(query.toLowerCase()))
+ }),[data,reports,initial,progress===100||progress==null])
+ const {active,byKey,sharedKeys,byFile,byOwner}=useMemo(()=>{
+  const active=all.filter(b=>!b.off&&!b.hint)
+  function group(items:Binding[],get:(b:Binding)=>string){
+   const map=new Map<string,Binding[]>()
+   for(const b of items){
+    const value=get(b)
+    if(!map.has(value))map.set(value,[])
+    map.get(value)!.push(b)
+   }
+   return map
+  }
+  const byKey=group(active,b=>b.key.toLowerCase())
+  const sharedKeys=new Set([...byKey].filter(([,items])=>new Set(items.map(b=>b.owner||b.mod)).size>1).map(([k])=>k))
+  return {active,byKey,sharedKeys,byFile:group(all,b=>b.path),byOwner:group(all,b=>b.owner||'')}
+ },[all])
+ const counts=(k:string)=>byKey.get(k.toLowerCase())||[]
+ const overlap=(k:string)=>sharedKeys.has(k.toLowerCase())
+ const filtered=useMemo(()=>all.filter(b=>!b.hint&&(disabled||!b.off)&&(!scope||b.scope===scope)&&(!shared||overlap(b.key))&&(!key||key===b.key)&&(!query||[b.path,b.action,b.mod,b.scope,b.key].join(' ').toLowerCase().includes(query.toLowerCase()))),[all,disabled,scope,shared,key,query])
  const [board,setBoard]=useState(true)
  const [undo,setUndo]=useState<{b:Binding;before:string;after:string}>()
  const [confirm,setConfirm]=useState(false)
@@ -84,44 +111,48 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
   window.addEventListener('keydown',input,true)
   return ()=>window.removeEventListener('keydown',input,true)
  },[capture,chosen])
- const sources=(data?.sources||[]).map(f=>({...f,owner:f.owner||associate(f.path)?.id}))
+ const sources=useMemo(()=>(data?.sources||[]).map(f=>({...f,owner:f.owner||associate(f.path)?.id})),[all,data])
+ const fileIndex=useMemo(()=>new Map(sources.map(f=>[f.path,f])),[sources])
  function fileList(paths:string[],owner?:Owner){
-  return <div className="key-files">{[...new Set(paths)].map(path=>{
-   const source=sources.find(f=>f.path===path)
-   const found=all.filter(b=>b.path===path)
+  return <div className="key-files"><Batch values={[...new Set(paths)]} render={path=>{
+   const source=fileIndex.get(path)
+   const found=byFile.get(path)||[]
    const b=found[0]||{mod:owner?.name||'Local',path,line:0,start:0,raw:'',key:'',scope:'File',action:'Configuration',format:'reference' as const,off:source?.off||owner?.enabled===false}
    return <div key={path}><span title={path}>{path}</span>{found.length>0&&<small>{[...new Set(found.map(t=>t.key))].join(' · ')}</small>}{source&&<button disabled={busy} onClick={()=>void openFile(b)}>Open file</button>}</div>
-  })}</div>
+  }}/></div>
  }
- function modRow(m:Owner){
-  const id=m.id!,expanded=open.includes(id)
-  const found=all.filter(b=>b.owner===id&&!b.hint)
-  const hints=[...all.filter(b=>b.owner===id&&b.hint),...reports[id]?.hints||[]].filter(h=>!found.some(b=>b.key===h.key||b.action.toLowerCase()===h.action.toLowerCase()))
-  const chips=[...new Set(found.map(b=>b.key))]
-  const paths=sources.filter(f=>f.owner===id).map(f=>f.path)
+ const inventoryPaths=useMemo(()=>{
+  const map=new Map<string,string[]>()
+  for(const f of sources)if(f.owner){
+   if(!map.has(f.owner))map.set(f.owner,[])
+   map.get(f.owner)!.push(f.path)
+  }
+  for(const m of packages){
+  const paths=map.get(m.id!)||[]
+  const known=new Set(paths.map(p=>p.toLowerCase()))
   for(const f of m.files){
    const relative=f.path.replaceAll('\\','/').replace(/^[^:]+:\/?/,'')
-   if(!paths.some(p=>p.toLowerCase().endsWith('/'+relative.toLowerCase())))paths.push(f.path)
+   if(!known.has(relative.toLowerCase())&&!known.has(f.path.toLowerCase()))paths.push(f.path)
   }
-  if(![m.name,...paths,...found.flatMap(b=>[b.key,b.action,friendly(b.action)])].join(' ').toLowerCase().includes(search.toLowerCase().trim()))return null
-  return <div key={id} className={'wb-mod'+(expanded?' expanded':'')}>
-   <button type="button" className={'mod-row bind-row'+(m.enabled?'':' off')} aria-expanded={expanded} onClick={()=>setOpen(old=>expanded?old.filter(k=>k!==id):[...old,id])}>
-    <span className="row-thumb">{m.art}</span><span className="mod-row-main"><strong>{m.name}</strong><span className="muted small">{m.version}</span></span>
-    <span className="key-chips">{chips.length?<>{chips.slice(0,5).map(k=><kbd key={k}>{k}</kbd>)}{chips.length>5&&<small>+{chips.length-5}</small>}</>:<small>{progress!=null?'…':hints.length?'Defaults only':'No keys found'}</small>}</span>
-    {expanded?<ChevronDown size={18}/>:<ChevronRight size={18}/>}
-   </button>
-   {expanded&&<div className="km row-controls wb-body">
-    {found.length?<div className="klist">{found.map((b,i)=>item(b,i))}</div>:<p>{progress!=null?'Checking sources…':'No local binding verified.'}</p>}
-    {!!hints.length&&<details><summary>Unverified defaults · {hints.length}</summary>{hints.map((b,i)=><p key={i}>{b.key} · {friendly(b.action)} · {b.path}</p>)}</details>}
-    {!!paths.length&&<details open><summary>Files · {paths.length}</summary>{fileList(paths,m)}</details>}
-   </div>}
-  </div>
+   map.set(m.id!,paths)
+  }
+  return map
+ },[sources,initial])
+ function modRow(m:Owner){
+  const id=m.id!
+  const owned=byOwner.get(id)||[]
+  const found=owned.filter(b=>!b.hint)
+  const hints=[...owned.filter(b=>b.hint),...reports[id]?.hints||[]].filter(h=>!found.some(b=>b.key===h.key||b.action.toLowerCase()===h.action.toLowerCase()))
+  const chips=[...new Set(found.map(b=>b.key))]
+  const paths=inventoryPaths.get(id)||[]
+  if(search&&![m.name,...paths,...found.flatMap(b=>[b.key,b.action,friendly(b.action)])].join(' ').toLowerCase().includes(search.toLowerCase().trim()))return null
+  return <BindingRow key={id} m={m} loading={progress!=null} found={found} hints={hints} chips={chips} paths={paths} render={item} files={()=>fileList(paths,m)}/>
  }
  const loose=[...sources.filter(f=>!f.owner).map(f=>f.path),...initial.filter(m=>m.unmanaged).flatMap(m=>m.files.map(f=>f.path))]
  useEffect(()=>{if(chosen||message)panel.current?.scrollIntoView({block:'center'})},[chosen,message])
  async function original(b:Binding){
   const f=data?.nativeFiles?.get(b.path)
-  const text=f?(await invoke<NativeReport>('modder_keys',{progress:new Channel<number>(),change:{id:f.id,line:0,old:'',new:'',open:true}})).files[0]?.[4]:data?.files.get(b.path)?.source
+  const text=f?await readOriginal(f.id):data?.files.get(b.path)?.source
   if(text===undefined)throw Error('Missing file. Rescan.')
   if(!b.line)return {binding:{...b,line:1},text}
   const matches=parse(b.path,text,b.mod).filter(v=>v.action===b.action&&v.key===b.key&&v.scope===b.scope)
@@ -137,7 +168,11 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
  async function saveDoc(b:Binding,document:string,prior?:string){
   const before=prior??(await original(b)).text
   const f=data?.nativeFiles?.get(b.path)
-  if(f)await discover({id:f.id,line:0,old:'',new:'',document})
+  if(f){
+   const result=await saveChange(jobId,initial,{id:f.id,line:0,old:'',new:'',document})
+   setData(result.scan)
+   if(result.backup)setMessage('Saved and verified. Backup: '+result.backup)
+  }
   else{
    const backup=await save(data!.files.get(b.path)!,document)
    setMessage('Saved and verified. Backup: '+backup)
@@ -166,46 +201,28 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
  }
  function cap(k:string,span=1){
   const c=counts(k)
-  return <button key={k} aria-label={k} style={{gridColumn:'span '+span}} disabled={busy} title={k+' • '+(c.map(b=>b.mod+' / '+b.scope+' / '+b.action).join('\n')||'No detected bindings')} className={'cap '+(overlap(k)?'shared':c.length?'used':'')+((chosen?dest:key)===k?' selected':'')} onClick={()=>choose(k)}>{labels[k]||k}{!!c.length&&<b>{c.length}</b>}</button>
+  return <button key={k} aria-label={k} style={{gridColumn:'span '+span}} disabled={busy} title={k+' • '+(c.slice(0,30).map(b=>b.mod+' / '+b.scope+' / '+b.action).join('\n')||'No detected bindings')} className={'cap '+(overlap(k)?'shared':c.length?'used':'')+((chosen?dest:key)===k?' selected':'')} onClick={()=>choose(k)}>{labels[k]||k}{!!c.length&&<b>{c.length}</b>}</button>
  }
- async function discover(change?:Change,channel?:Channel<number>){
-  const report=await invoke<NativeReport>('modder_keys',{change:change||null,progress:channel||new Channel<number>()})
-  setData(fromNative(report,initial))
-  if(report.backup)setMessage('Saved and verified. Backup: '+report.backup)
+ function connect(force=false){
+  unsubscribe.current()
+  setChosen(undefined);setMessage('')
+  unsubscribe.current=subscribe(jobId,initial,status=>{
+   latest.current=status.progress??0
+   if(percent.current)percent.current.textContent=String(latest.current)
+   setProgress(status.progress==null?undefined:status.progress===100?100:0)
+   if(status.scan)setData(status.scan)
+   setReports(status.reports)
+   if(status.error)setMessage(status.error)
+  },force)
  }
- useEffect(()=>{if(native&&where)void run();return ()=>{epoch.current++}},[native,where])
+ useEffect(()=>{
+  if(native&&where)connect()
+  return ()=>unsubscribe.current()
+ },[native,jobId])
  async function run(add=false){
-  const token=++epoch.current
+  if(native){connect(true);return}
   setBusy(true);setMessage('');setChosen(undefined)
   try{
-   if(native){
-    const channel=new Channel<number>()
-    setProgress(0)
-    channel.onmessage=n=>{if(token===epoch.current)setProgress(v=>v==null?v:Math.max(v,Math.floor(n*0.5)))}
-    await discover(undefined,channel)
-    if(token!==epoch.current)return
-    setProgress(50)
-    setBusy(false)
-    let cursor=0,done=0
-    async function worker(){
-     while(cursor<packages.length&&epoch.current===token){
-      const m=packages[cursor++],id=m.id!,cache=where+'#'+id+'@'+m.version
-      let task=pending.get(cache)
-      if(!task){
-       task=invoke<[string,[string,string][]]>('modder_key_repo',{key:id}).then(([tag,files])=>evidence(m.name,tag,files))
-       pending.set(cache,task)
-      }
-      try{
-       const report=await task
-       if(epoch.current===token)setReports(old=>({...old,[id]:report}))
-      }catch{pending.delete(cache)}
-      if(epoch.current===token)setProgress(50+Math.floor(++done*50/packages.length))
-     }
-    }
-    await Promise.all([worker(),worker()])
-    if(token===epoch.current){setProgress(100);await new Promise(r=>setTimeout(r,350))}
-    return
-   }
    let dirs=roots
    if(add){
     const picker=(window as any).showDirectoryPicker
@@ -216,7 +233,7 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
    }
    setData(await scan(dirs,initial));setRoots(dirs)
   }catch(e){if((e as Error).name!=='AbortError')setMessage((e as {detail?:string})?.detail||String(e))}
-  finally{if(token===epoch.current){setProgress(undefined);setBusy(false)}}
+  finally{setBusy(false)}
  }
  async function apply(){
   if(!chosen||!dest||!data)return
@@ -232,9 +249,9 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
  const occupants=counts(dest)
  const collisions=chosen?.format==='truekeys'&&all.some(b=>b.path===chosen.path&&b.scope===chosen.scope&&b.key===dest)
  return <><section className="panel km">
- <div className="kline"><div className="grow"><h2>Mod keybinds</h2><p>{active.length} active bindings · {new Set(active.map(b=>b.key).filter(overlap)).size} shared keys</p></div>
+ <div className="kline"><div className="grow"><h2>Mod keybinds</h2><p>{active.length} active bindings · {sharedKeys.size} shared keys</p></div>
  {roots.length>0&&<><button disabled={busy} onClick={()=>{setRoots([]);setData(undefined);setChosen(undefined);setMessage('');setKey('');setQuery('');setScope('');setShared(false)}}>Reset</button><button disabled={busy} onClick={()=>void run()}>Rescan</button></>}
- <button className="primary" disabled={busy||progress!=null} onClick={()=>void run(true)}>{progress!=null?'Loading '+progress+'%':busy?'Working…':native?'Rescan':roots.length?'+ Folder':'Scan game folder'}</button></div>
+ <button className="primary" disabled={busy||progress!=null} onClick={()=>void run(true)}>{progress!=null?<>Loading <span ref={percent}>{latest.current}</span>%</>:busy?'Working…':native?'Rescan':roots.length?'+ Folder':'Scan game folder'}</button></div>
  <div className="kline"><button aria-expanded={board} onClick={()=>setBoard(!board)}>{board?'▾':'▸'} Keyboard &amp; conflicts</button>
  {undo&&<><span className="grow"/><button disabled={busy} onClick={()=>confirm?void restore():setConfirm(true)}>{confirm?'Confirm restore':'Undo last save · '+undo.b.mod}</button>{confirm&&<button onClick={()=>setConfirm(false)}>Cancel</button>}</>}</div>
  <details><summary>Scan diagnostics</summary> <p>{data?(native?'Automatic scan':roots.map(d=>d.name).join(' + '))+' · '+data.checked+' text files checked · '+data.missed+' skipped. Unmanaged files are assumed active.':native?(where?'Reading installed configs…':'Select a game in aVIary first.'):'Choose the game folder containing plugins, scripts and truekeys.ini. Add a save folder separately if needed.'} {where&&'Mods folder: '+where}</p>
@@ -261,13 +278,32 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
  </div>
  {doc&&<Suspense fallback={<p>Loading editor…</p>}><ConfigEditor {...doc} close={()=>setDoc(undefined)} save={value=>saveDoc(doc.binding,value,doc.text)}/></Suspense>}
  {board&&<><div className="kline"><button className="grow heading" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'▾':'▸'} Bindings{key?' · '+key:''} · {filtered.length}</button><button onClick={()=>{setQuery('');setShared(false);setScope('');setKey('')}}>Clear filters</button></div>
- {expanded&&<div className="klist">{filtered.map((b,i)=>item(b,i,true))}{!filtered.length&&<p>No matching bindings found.</p>}</div>}
+ {expanded&&<div className="klist"><Batch values={filtered} render={(b,i)=>item(b,i,true)}/>{!filtered.length&&<p>No matching bindings found.</p>}</div>}
  </>}
  </section>
  <div className="workbench bind-inventory">
  <div className="tools"><strong>Installed mods</strong><input type="search" className="search" aria-label="Find a mod, action or key" placeholder="Find a mod, action or key" value={search} onChange={e=>setSearch(e.target.value)}/></div>
  <section className="mod-list">{packages.map(modRow)}</section>
- {!!loose.length&&<details className="km row-controls"><summary>Other files · {new Set(loose).size}</summary>{fileList(loose)}</details>}
+ {!!loose.length&&<details className="km row-controls" onToggle={e=>setOther(e.currentTarget.open)}><summary>Other files · {new Set(loose).size}</summary>{other&&fileList(loose)}</details>}
  </div>
  </>
 }
+
+function BindingRow({m,loading,found,hints,chips,paths,render,files}:{
+ m:Owner;loading:boolean;found:Binding[];hints:Binding[];chips:string[];paths:string[]
+ render:(b:Binding,i:number)=>React.ReactNode;files:()=>React.ReactNode
+}){
+ const [expanded,setExpanded]=useState(false)
+  return <div className={'wb-mod'+(expanded?' expanded':'')}>
+   <button type="button" className={'mod-row bind-row'+(m.enabled?'':' off')} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>
+    <span className="row-thumb">{m.art}</span><span className="mod-row-main"><strong>{m.name}</strong><span className="muted small">{m.version}</span></span>
+    <span className="key-chips">{chips.length?<>{chips.slice(0,5).map(k=><kbd key={k}>{k}</kbd>)}{chips.length>5&&<small>+{chips.length-5}</small>}</>:<small>{loading?'…':hints.length?'Defaults only':'No keys found'}</small>}</span>
+    {expanded?<ChevronDown size={18}/>:<ChevronRight size={18}/>}
+   </button>
+   {expanded&&<div className="km row-controls wb-body">
+    {found.length?<div className="klist"><Batch values={found} render={(b,i)=>render(b,i)}/></div>:<p>{loading?'Checking sources…':'No local binding verified.'}</p>}
+    {!!hints.length&&<details><summary>Unverified defaults · {hints.length}</summary>{hints.map((b,i)=><p key={i}>{b.key} · {friendly(b.action)} · {b.path}</p>)}</details>}
+    {!!paths.length&&<details open><summary>Files · {paths.length}</summary>{files()}</details>}
+   </div>}
+  </div>
+ }

@@ -59,6 +59,7 @@ struct App {
     session: Mutex<Session>,
     catalog: Mutex<Option<Arc<Catalog>>>,
     // Only the most recent direct check can authorize a Watch download.
+    key_repos: Mutex<std::collections::HashMap<String,(String,String,String)>>,
     modder_checked: Mutex<Option<(u64, CatalogMod)>>,
     /// Serializes full catalog loads so two refreshes never write the cache files at once.
     catalog_load: Mutex<()>,
@@ -1976,6 +1977,7 @@ pub fn run() {
     let state = Arc::new(App {
         session: Mutex::new(session),
         catalog: Mutex::new(None),
+        key_repos: Mutex::new(Default::default()),
         modder_checked: Mutex::new(None),
         catalog_load: Mutex::new(()),
         catalog_generation: AtomicU64::new(0),
@@ -2235,48 +2237,64 @@ async fn modder_archive(app:AppState<'_>,id:String,branch:String)->Res<String>{
     }).await
 }
 
+// Serialize on the blocking thread. Transfer bytes directly to the parsing worker.
+fn key_bytes(value: &impl serde::Serialize) -> Res<tauri::ipc::Response> {
+    let bytes=serde_json::to_vec(value).map_err(|e|e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
-async fn modder_key_repo(app:AppState<'_>,key:String)->Res<(String,Vec<(String,String)>)>{
+async fn modder_key_repo(app:AppState<'_>,key:String,version:String)->Res<tauri::ipc::Response>{
     let app=app.inner().clone();
     blocking(move ||{
-        let catalog=lock(&app.catalog).clone();
-        let (http,dir,owner,repo,version)={
+        let (owner,repo,_)=lock(&app.key_repos).get(&key).filter(|r|r.2==version).cloned()
+            .ok_or_else(||"No linked GitHub repository".to_string())?;
+        let (http,dir)={
             let s=lock(&app.session);
-            let builds=s.builds_offline();
-            let target=s.target(&builds,None)?;
-            let state=s.engine.state(target)?;
-            let m=state.mods.get(&key).ok_or_else(||"Mod no longer installed".to_string())?;
-            let src=s.config.sources.iter().find(|x|x.id==m.source);
-            let pair=match src.map(|x|(&x.kind,x.enabled)){
-                Some((SourceKind::Github{owner,repo,..},true))=>Some((owner.clone(),repo.clone())),
-                Some((_,false))=>None,
-                _=>catalog.as_ref().and_then(|c|c.mods.iter().find(|v|v.key==key)).and_then(|v|aviary_core::validate::github_owner_repo(&v.entry.homepage)),
-            }.ok_or_else(||"No linked GitHub repository".to_string())?;
-            (s.engine.http.clone(),s.dirs.cache().join("key-docs"),pair.0,pair.1,m.version.clone())
+            (s.engine.http.clone(),s.dirs.cache().join("key-docs"))
         };
-        keyrepo::inspect(http.as_ref(),&dir,&owner,&repo,&version).map_err(UiError::from)
+        let report=keyrepo::inspect(http.as_ref(),&dir,&owner,&repo,&version).map_err(UiError::from)?;
+        key_bytes(&report)
     }).await
 }
 
 #[tauri::command]
-async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>, progress: tauri::ipc::Channel<usize>) -> Res<keyscan::ResultSet> {
+async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>, progress: tauri::ipc::Channel<usize>) -> Res<tauri::ipc::Response> {
     let app = app.inner().clone();
     blocking(move || {
-        let _job = lock(&app.job_lock);
-        let s = lock(&app.session);
-        let builds = s.builds_offline();
-        let target = s.target(&builds, None)?;
-        if change.as_ref().is_some_and(|c| c.open != Some(true)) {
-            s.engine.guard(target).map_err(UiError::from)?;
-        }
-        let roots = target.roots();
-        let state = s.engine.state(target)?;
-        let mut files = Vec::new();
+        let writing=change.as_ref().is_some_and(|c|c.open!=Some(true));
+        let catalog=lock(&app.catalog).clone();
+        let job=writing.then(||lock(&app.job_lock));
+        let s=lock(&app.session);
+        let builds=s.builds_offline();
+        let target=s.target(&builds,None)?;
+        if writing { s.engine.guard(target).map_err(UiError::from)?; }
+        let roots=target.roots();
+        let exe=roots.exe.to_path_buf();
+        let mods=roots.mods.to_path_buf();
+        let state=s.engine.state(target)?;
+        let mut files=Vec::new();
+        let mut repos=std::collections::HashMap::new();
         for m in state.mods.values() {
+            if change.is_none() {
+                let src=s.config.sources.iter().find(|x|x.id==m.source);
+                let pair=match src.map(|x|(&x.kind,x.enabled)){
+                    Some((SourceKind::Github{owner,repo,..},true))=>Some((owner.clone(),repo.clone())),
+                    Some((_,false))=>None,
+                    _=>catalog.as_ref().and_then(|c|c.mods.iter().find(|v|v.key==m.key)).and_then(|v|aviary_core::validate::github_owner_repo(&v.entry.homepage)),
+                };
+                if let Some((owner,repo))=pair {repos.insert(m.key.clone(),(owner,repo,m.version.clone()));}
+            }
             for f in &m.files {
                 files.push((f.path.resolve(&roots), m.key.clone(), m.enabled));
             }
         }
-        keyscan::run(&roots.exe, &roots.mods, files, change, |percent| { let _=progress.send(percent); }).map_err(UiError::from)
+        if change.is_none(){*lock(&app.key_repos)=repos;}
+        // Only edits retain the session and install locks through backup and verification.
+        let session=if writing {Some(s)} else {drop(s);None};
+        let report=keyscan::run(&exe,&mods,files,change,|percent|{let _=progress.send(percent);}).map_err(UiError::from)?;
+        drop(session);
+        drop(job);
+        key_bytes(&report)
     }).await
 }

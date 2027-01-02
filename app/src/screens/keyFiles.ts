@@ -81,11 +81,16 @@ export async function save(s:Source,next:string){
 
 export type Change={id:string;line:number;old:string;new:string;open?:boolean;document?:string}
 export type NativeReport={files:[string,string,string,boolean,string][];backup?:string;skipped:number}
-export function fromNative(report:NativeReport,initial:Owner[]):Scan{
+export async function fromNative(report:NativeReport,initial:Owner[]):Promise<Scan>{
  const owners=[...initial],list:Binding[]=[],nativeFiles=new Map<string,{source:string;id:string}>()
  const resolve=lookup(initial)
  const sources:NonNullable<Scan['sources']>=[]
+ let slice=performance.now()
  for(const [rawPath,idKey,id,on,source] of report.files){
+  if(performance.now()-slice>=12){
+   await new Promise(resolve=>setTimeout(resolve,2))
+   slice=performance.now()
+  }
   const path=rawPath.replaceAll('\\','/')
   const parts=path.split('/')
   const base=(parts.at(-1)||'').replace(/\.[^.]+$/,'')
@@ -94,11 +99,13 @@ export function fromNative(report:NativeReport,initial:Owner[]):Scan{
   if(!script&&!safeRole(path))continue
   const match=resolve(idKey,path)
   const mod=match?.name||identity(guess)
-  const binds=parse(path,source,mod)
+  // Avoid splitting entire data files without any supported binding field or section.
+  const possible=script||/\.(?:json|tsv)$|truekeys\.ini$/i.test(path)||/key|bind|shortcut|_vk|\[\s*controls\s*\]/i.test(source)
+  const binds=possible?parse(path,source,mod):[]
   const off=!on||initial.find(o=>o.id===match?.id&&!!o.id)?.enabled===false
   if(!binds.length&&!match&&!/\.(ini|cfg|toml|conf|tsv)$/i.test(path))continue
   sources.push({owner:match?.id,path,off})
-  nativeFiles.set(path,{source,id})
+  nativeFiles.set(path,{source:'',id})
   list.push(...binds.map(b=>({...b,owner:match?.id,off})))
  }
  return {sources,list:[...list,...defaults(owners,list)],files:new Map(),nativeFiles,owners,missed:report.skipped,checked:report.files.length}

@@ -1,3 +1,9 @@
+## 0.1.32 · Background key discovery
+
+Read-only discovery snapshots the installation, then releases the app locks before traversing files. Parsing runs in dedicated Web Workers. You can leave Mod Settings during discovery and return to the same job. Recently completed results are reused for one minute. Rescan refreshes the local scan. Writes still require the game guard, backup and verification.
+
+Mod rows expand independently. Large binding and file lists load in batches. Search and conflict detection still use the full results.
+
 ## 0.1.31 · Key discovery
 
 Mod Settings uses its own keybind rows. Expand one to see controls and files. Manage installation switches in Installed & logs. Other files lists unmatched sources. Version 0.1.28 remains deprecated.
