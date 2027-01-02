@@ -27,7 +27,8 @@ pub(crate) fn inspect(http:&dyn Http,dir:&Path,owner:&str,repo:&str,version:&str
         let mut left=3_000_000usize;
         for i in 0..zip.len().min(5000){
             let Ok(entry)=zip.by_index(i) else{continue};
-            let path=entry.name().split_once('/').map(|x|x.1).unwrap_or("").to_owned();
+            let Ok(name)=entry.name() else {continue};
+            let path=name.split_once('/').map(|x|x.1).unwrap_or("").to_owned();
             let low=path.to_ascii_lowercase();
             if low.split('/').any(|p|matches!(p,"vendor"|"third_party"|"node_modules"|"target"|"tests"|"deps"|"build")){continue;}
             if ![".ini",".toml",".cfg",".conf",".json",".md",".lua",".luau",".cpp",".cs",".rs",".h",".hpp",".tsv"].iter().any(|e|low.ends_with(e)){continue;}

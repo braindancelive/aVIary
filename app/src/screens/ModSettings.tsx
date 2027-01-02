@@ -121,7 +121,7 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
  useEffect(()=>{if(chosen||message)panel.current?.scrollIntoView({block:'center'})},[chosen,message])
  async function original(b:Binding){
   const f=data?.nativeFiles?.get(b.path)
-  const text=f?(await invoke<NativeReport>('modder_keys',{progress:null,change:{id:f.id,line:0,old:'',new:'',open:true}})).files[0]?.[4]:data?.files.get(b.path)?.source
+  const text=f?(await invoke<NativeReport>('modder_keys',{progress:new Channel<number>(),change:{id:f.id,line:0,old:'',new:'',open:true}})).files[0]?.[4]:data?.files.get(b.path)?.source
   if(text===undefined)throw Error('Missing file. Rescan.')
   if(!b.line)return {binding:{...b,line:1},text}
   const matches=parse(b.path,text,b.mod).filter(v=>v.action===b.action&&v.key===b.key&&v.scope===b.scope)
@@ -169,7 +169,7 @@ export function KeyPanel({initial,where,native=false}:{initial:Owner[];where?:st
   return <button key={k} aria-label={k} style={{gridColumn:'span '+span}} disabled={busy} title={k+' • '+(c.map(b=>b.mod+' / '+b.scope+' / '+b.action).join('\n')||'No detected bindings')} className={'cap '+(overlap(k)?'shared':c.length?'used':'')+((chosen?dest:key)===k?' selected':'')} onClick={()=>choose(k)}>{labels[k]||k}{!!c.length&&<b>{c.length}</b>}</button>
  }
  async function discover(change?:Change,channel?:Channel<number>){
-  const report=await invoke<NativeReport>('modder_keys',{change:change||null,progress:channel||null})
+  const report=await invoke<NativeReport>('modder_keys',{change:change||null,progress:channel||new Channel<number>()})
   setData(fromNative(report,initial))
   if(report.backup)setMessage('Saved and verified. Backup: '+report.backup)
  }

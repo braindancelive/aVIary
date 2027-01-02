@@ -2259,7 +2259,7 @@ async fn modder_key_repo(app:AppState<'_>,key:String)->Res<(String,Vec<(String,S
 }
 
 #[tauri::command]
-async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>, progress: Option<tauri::ipc::Channel<usize>>) -> Res<keyscan::ResultSet> {
+async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>, progress: tauri::ipc::Channel<usize>) -> Res<keyscan::ResultSet> {
     let app = app.inner().clone();
     blocking(move || {
         let _job = lock(&app.job_lock);
@@ -2277,6 +2277,6 @@ async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>, progres
                 files.push((f.path.resolve(&roots), m.key.clone(), m.enabled));
             }
         }
-        keyscan::run(&roots.exe, &roots.mods, files, change, |percent| { if let Some(ch)=&progress {let _=ch.send(percent);} }).map_err(UiError::from)
+        keyscan::run(&roots.exe, &roots.mods, files, change, |percent| { let _=progress.send(percent); }).map_err(UiError::from)
     }).await
 }
