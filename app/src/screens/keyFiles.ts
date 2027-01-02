@@ -1,14 +1,15 @@
+import {identity,settings,safeRole} from './preferences'
 import {normal,parse, type Binding} from './bindings'
-export type Owner={name:string;enabled:boolean;files:{path:string}[];declared:string[]}
+export type Owner={summary?:string;unmanaged?:boolean;name:string;enabled:boolean;files:{path:string}[];declared:string[]}
 export type Folder=FileSystemDirectoryHandle & {values():AsyncIterableIterator<FileSystemDirectoryHandle|FileSystemFileHandle>}
 export type Source={handle:FileSystemFileHandle;folder:Folder;source:string}
-export type Scan={nativeFiles?:Map<string,{source:string;id:string}>;list:Binding[];files:Map<string,Source>;owners:Owner[];missed:number;checked:number}
+export type Scan={prefs?:Binding[];sources?:{mod:string;path:string;off:boolean}[];nativeFiles?:Map<string,{source:string;id:string}>;list:Binding[];files:Map<string,Source>;owners:Owner[];missed:number;checked:number}
 export function defaults(owners:Owner[],list:Binding[]){
  const refs:Binding[]=[]
  for(const m of owners){
   const found=list.filter(b=>b.mod===m.name)
   const hs=/^homestead\b/i.test(m.name)
-  if(hs&&!found.some(b=>/homestead-settings.tsv$/i.test(b.path)))refs.push({mod:m.name,action:'Open menu · Settings → General → Homestead key',scope:'On foot',path:'Documented default',key:'H',raw:'H',start:0,line:0,format:'reference',off:!m.enabled})
+  if(hs&&!found.length)refs.push({mod:m.name,action:'Open menu · Settings → General → Homestead key',scope:'On foot',path:'Documented default',key:'H',raw:'H',start:0,line:0,format:'reference',off:!m.enabled})
   for(const raw of m.declared){
    const key=normal(raw)||raw
    if(found.some(b=>b.key.toLowerCase()===key.toLowerCase())||hs&&key==='H')continue
@@ -81,19 +82,31 @@ export async function save(s:Source,next:string){
 export type Change={id:string;line:number;old:string;new:string;open?:boolean;document?:string}
 export type NativeReport={files:[string,string,string,boolean,string][];backup?:string;skipped:number}
 export function fromNative(report:NativeReport,initial:Owner[]):Scan{
+ const prefs:Binding[]=[],sources:{mod:string;path:string;off:boolean}[]=[]
  const owners=[...initial],list:Binding[]=[],nativeFiles=new Map<string,{source:string;id:string}>()
  const norm=(x:string)=>x.toLowerCase().replace(/[^a-z0-9]/g,'')
  for(const [path,name,id,on,source] of report.files){
   const parts=path.split('/')
   const base=(parts.at(-1)||'').replace(/\.[^.]+$/,'')
-  const guess=/^homestead-settings$/i.test(base)?'Homestead':/^truekeys$/i.test(base)?'TrueKeys':/^(config|settings|bindings|hotkeys|keys)$/i.test(base)?parts.at(-2)||base:base
-  const match=owners.find(o=>norm(o.name)===norm(name||guess))
-  const mod=name||match?.name||guess
+  const guess=/\/ViceSuite\/ViceCam\//i.test(path)?'ViceCam':/^homestead-settings$/i.test(base)?'Homestead':/^truekeys$/i.test(base)?'TrueKeys':/^(config|settings|bindings|hotkeys|keys)$/i.test(base)?parts.at(-2)||base:base
+  const script=/\.luau?$/i.test(path),profile=/homestead-settings\.tsv$/i.test(path)
+  if(!script&&!safeRole(path))continue
+  const label=identity(name||guess)
+  const candidates=owners.filter(o=>norm(o.name)===norm(label))
+  const match=candidates.length===1?candidates[0]:undefined
+  const mod=match?.name||label
   const binds=parse(path,source,mod)
-  if(!binds.length)continue
-  if(!match)owners.push({name:mod,enabled:on,declared:[],files:[{path}]})
+  const json=/\.json$/i.test(path)
+  const config=!json||/settings|prefs|preferences|config|controls|bindings/i.test(base)||norm(guess)===norm(name)&&!!name
+  const flags=config?settings(path,source,mod):[]
+  if(!match&&!name&&!profile&&!binds.length&&!/ViceSuite\/ViceCam/i.test(path))continue
+  if(!binds.length&&!flags.length&&!profile&&(!config||script||!match))continue
+  const off=!on||match?.enabled===false
+  if(!match&&!candidates.length)owners.push({name:mod,enabled:on,declared:[],files:[{path}],unmanaged:true})
+  sources.push({mod,path,off})
+  prefs.push(...flags.map(b=>({...b,off})))
   nativeFiles.set(path,{source,id})
   list.push(...binds.map(b=>({...b,off:!on||match?.enabled===false})))
  }
- return {list:[...list,...defaults(owners,list)],files:new Map(),nativeFiles,owners,missed:report.skipped,checked:report.files.length}
+ return {prefs,sources,list:[...list,...defaults(owners,list)],files:new Map(),nativeFiles,owners,missed:report.skipped,checked:report.files.length}
 }

@@ -9,7 +9,7 @@ import {json} from '@codemirror/lang-json'
 import {oneDark} from '@codemirror/theme-one-dark'
 import type {Binding} from './bindings'
 
-export default function ConfigEditor({binding:b,text,save,close,readOnly=false,readOnlyNote}:{binding:Binding;text:string;save:(value:string)=>Promise<void>;close:()=>void;readOnly?:boolean;readOnlyNote?:string}){
+export default function ConfigEditor({binding:b,text,save,close}:{binding:Binding;text:string;save:(value:string)=>Promise<void>;close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null)
  const host=useRef<HTMLDivElement>(null)
  const editor=useRef<EditorView|null>(null)
@@ -18,8 +18,7 @@ export default function ConfigEditor({binding:b,text,save,close,readOnly=false,r
  const [pending,setPending]=useState(false)
  const [error,setError]=useState('')
  const script=/\.luau?$/i.test(b.path),isJson=/\.json$/i.test(b.path)
- const readonly=script||!!b.off||readOnly
- const note=script?'Read only - This is executable script code.':readOnly&&readOnlyNote?readOnlyNote:b.off?'Read only - Mod disabled.':'Close the game before saving. A backup is kept beside the file.'
+ const readonly=script||!!b.off||b.path.endsWith('.tsv')
  useEffect(()=>{
   const el=dialog.current!
   el.showModal()
@@ -51,7 +50,7 @@ export default function ConfigEditor({binding:b,text,save,close,readOnly=false,r
  <p>{b.path} · line {b.line}</p>
  <div inert={pending} ref={host}/>
  {error&&<p role="alert" className="warn">{error}</p>}
- <div className="kline"><small className="grow">{note} - Ctrl+F to search</small>
+ <div className="kline"><small className="grow">{readonly?(script?'Read only · This is executable script code.':'Read only · Disabled mod or protected profile.'):'Close the game before saving. A backup is kept beside the file.'} · Ctrl+F to search</small>
  {discard&&<button onClick={()=>setDiscard(false)}>Keep editing</button>}
  {!readonly&&<button className="primary" disabled={!dirty||pending} onClick={()=>void write()}>{pending?'Saving…':'Back up & save'}</button>}</div>
  </dialog>

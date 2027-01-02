@@ -1,10 +1,12 @@
-## 0.1.28 - Mod-centric Mod Settings
+## 0.1.29 · Mod Settings rebuilt from 0.1.27
 
-Open Modder > Mod Settings. Installed Mods is now the main view: pick a mod and aVIary shows its editable settings, keybindings, how it works and advanced diagnostics. Search and status filters cover settings, controls, partial support, in-game configuration and mods that need inspection. The key map remains a secondary overview.
+**0.1.28 is deprecated. Skip that build.** Its settings implementation has been removed. Keep backups when changing builds. Installing this version does not reverse previous changes to mod files.
 
-Settings discovery covers INI, TOML, JSON, documented TSV schemas and read-only Lua/Luau source declarations, plus targeted AppData and game-root locations. Homestead offers are editable per property; the compact Homestead profile row is shown read-only as positional values because its field names are not published. JSONC stays read-only so comments are not stripped. Compiled binaries and scripts are never rewritten as text.
+Open Modder → Mod Settings → Installed Mods. Search by mod, action or key. Select a mod for settings, controls, source diagnostics and manual configuration. Keyboard & conflicts retains the keyboard overview.
 
-Rebinding now captures the key you press, respects each file's accepted key vocabulary (including Persistent Cars names), warns about detected conflicts across mods and never changes other bindings. Multi-key combinations and native TrueKeys rows keep their documented read-only limits. Writes keep timestamped backups, validate the exact old value or JSON document, preserve comments and line endings, and verify the result by reading the file back.
+Explicit true/false settings and recognized key assignments can be changed individually. Press a single key or use the selector. Review conflicts before saving. Close the game first. Each save creates a backup. Undo last save is available during the current panel session and refuses to replace subsequent external changes.
+
+Homestead support is restricted to named menu/open/toggle/Homestead key rows in homestead-settings.tsv. Unknown positional data and scripts stay read-only. Check the profile before editing. Detection includes targeted LARP and ViceCam paths. Coverage depends on file contents and location.
 
 ## 0.1.27 · Browse and edit bindings
 

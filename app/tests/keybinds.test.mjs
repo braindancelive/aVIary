@@ -26,3 +26,30 @@ test('target only the chosen JSON token and ignore non-input data',()=>{
  assert.equal(edit(src,list[1],'F8',list),src.replace('"run": "F3"','"run": "F8"'))
  assert.equal(parse('modmee.ini','key_waits=1\nkey_delay=96','Test').length,0)
 })
+import {identity,settings,flip,safeRole} from '../src/screens/preferences.ts'
+test('profile-specific named TSV fields preserve other rows, unknown rows stay out',()=>{
+ const text='menuKey\tH\r\n101\t0\t50\r\n'
+ const rows=parse('save/p1/homestead-settings.tsv',text,'Homestead')
+ assert.equal(rows.length,1)
+ assert.equal(edit(text,rows[0],'F9',rows),text.replace('H','F9'))
+ assert.equal(parse('homestead-settings.tsv','1\tH\t50','Homestead').length,0)
+})
+test('configuration switches preserve formatting and exclude unrelated records',()=>{
+ const ini='[Camera]\r\nShowHud = True ; comment\r\nMode = 1\r\n'
+ const flags=settings('ViceSuite/ViceCam/settings.ini',ini,'ViceCam')
+ assert.equal(flags.length,1)
+ assert.equal(flip(ini,flags[0]),ini.replace('True','False'))
+ const json='{"camera":{"show":true},"untouched":0}'
+ assert.equal(flip(json,settings('settings.json',json,'x')[0]),json.replace('true','false'))
+ assert.equal(settings('config.ini','hud=true\nhud=false','x').length,0)
+ assert.equal(safeRole('mods/car/vehicles.json'),false)
+ assert.equal(safeRole('save/p1/homestead-settings.tsv'),true)
+ assert.equal(identity('AfterHoursRelay.asi'),'Afterhours')
+ assert.equal(identity('AfterHoursPlus.asi'),'AfterHoursPlus')
+})
+test('existing mod and source bindings',()=>{
+ const names=['keyEndScene','keySearchMenu','keyAutoMode','keyPullout']
+ const list=parse('AdultEnterprise.ini',names.map((n,i)=>n+'=F'+(i+1)).join('\n'),'AdultEnterprise')
+ assert.equal(list.filter(b=>b.format==='named').length,4)
+ assert.equal(parse('real_garages_shop_menu.lua','if is_key_pressed(37) then','Real Garages VI')[0].format,'reference')
+})
