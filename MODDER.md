@@ -1,3 +1,11 @@
+## 0.1.28 - Mod-centric Mod Settings
+
+Open Modder > Mod Settings. Installed Mods is now the main view: pick a mod and aVIary shows its editable settings, keybindings, how it works and advanced diagnostics. Search and status filters cover settings, controls, partial support, in-game configuration and mods that need inspection. The key map remains a secondary overview.
+
+Settings discovery covers INI, TOML, JSON, documented TSV schemas and read-only Lua/Luau source declarations, plus targeted AppData and game-root locations. Homestead offers are editable per property; the compact Homestead profile row is shown read-only as positional values because its field names are not published. JSONC stays read-only so comments are not stripped. Compiled binaries and scripts are never rewritten as text.
+
+Rebinding now captures the key you press, respects each file's accepted key vocabulary (including Persistent Cars names), warns about detected conflicts across mods and never changes other bindings. Multi-key combinations and native TrueKeys rows keep their documented read-only limits. Writes keep timestamped backups, validate the exact old value or JSON document, preserve comments and line endings, and verify the result by reading the file back.
+
 ## 0.1.27 · Browse and edit bindings
 
 Select a key or expand a mod. Rebind supports named JSON settings alongside simple INI-style assignments and TrueKeys contexts. Open file loads the original in CodeMirror 6 at the matching value. Use Ctrl+F to search. Close the game before saving. JSON syntax is checked, but mod-specific settings still need testing. Code and disabled mods open read-only. Documented and catalogue defaults have no associated file. The scanner prioritizes input configurations and skips timing settings.
