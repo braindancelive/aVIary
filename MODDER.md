@@ -1,12 +1,12 @@
-## 0.1.29 · Mod Settings rebuilt from 0.1.27
+## 0.1.30 · Mod keybinds
 
-**0.1.28 is deprecated. Skip that build.** Its settings implementation has been removed. Keep backups when changing builds. Installing this version does not reverse previous changes to mod files.
+**0.1.28 is deprecated. Skip that build.** Mod Settings was rebuilt from 0.1.27. Use 0.1.30 or later for the shared Installed & logs list.
 
-Open Modder → Mod Settings → Installed Mods. Search by mod, action or key. Select a mod for settings, controls, source diagnostics and manual configuration. Keyboard & conflicts retains the keyboard overview.
+Open Modder → Mod Settings. Expand a standard installed mod row to inspect or rebind its controls. The On/Off switch controls the whole mod as usual. The keyboard overview includes unmanaged input detections for conflict checks. General settings are excluded.
 
-Explicit true/false settings and recognized key assignments can be changed individually. Press a single key or use the selector. Review conflicts before saving. Close the game first. Each save creates a backup. Undo last save is available during the current panel session and refuses to replace subsequent external changes.
+Press a single key or use the selector. Review conflicts before saving. Close the game first. Each save creates a backup. Undo last save works in the current panel session and refuses to replace subsequent external changes.
 
-Homestead support is restricted to named menu/open/toggle/Homestead key rows in homestead-settings.tsv. Unknown positional data and scripts stay read-only. Check the profile before editing. Detection includes targeted LARP and ViceCam paths. Coverage depends on file contents and location.
+Homestead TSV support is limited to explicit named menu/open/toggle/Homestead key rows. Scripts and unknown profile data are never rewritten. Check the profile before editing.
 
 ## 0.1.27 · Browse and edit bindings
 

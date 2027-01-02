@@ -119,7 +119,6 @@ fn key_json(v:&mut serde_json::Value, binding:bool) {
             !child.is_null()
         }),
         serde_json::Value::Array(items)=>for child in items {key_json(child,binding);},
-        serde_json::Value::Bool(_)=>{},
         serde_json::Value::String(s) if binding && s.len()<=24=>{},
         serde_json::Value::Number(n) if binding && n.as_u64().is_some_and(|x|x<=255)=>{},
         _=>*v=serde_json::Value::Null,

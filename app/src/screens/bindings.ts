@@ -20,7 +20,7 @@ const vk:Record<number,string>={1:'Mouse1',2:'Mouse2',4:'Mouse3',5:'Mouse4',6:'M
 for(let i=48;i<91;i++) if(i<58||i>64)vk[i]=String.fromCharCode(i)
 for(let i=0;i<24;i++)vk[112+i]='F'+(i+1)
 for(let i=0;i<10;i++)vk[96+i]='Num'+i
-export type Binding={mod:string;key:string;action:string;scope:string;path:string;line:number;start:number;raw:string;format:'truekeys'|'named'|'vk'|'reference';off?:boolean;toggle?:boolean}
+export type Binding={mod:string;key:string;action:string;scope:string;path:string;line:number;start:number;raw:string;format:'truekeys'|'named'|'vk'|'reference';off?:boolean}
 export function parse(path:string,source:string,mod:string):Binding[]{
  const out:Binding[]=[]
  if(/\.json$/i.test(path)){

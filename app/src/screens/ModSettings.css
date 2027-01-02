@@ -53,13 +53,8 @@
 .km .configDialog .cm-search input{color:white;background:#20212a}
 .km .configDialog p{margin:6px 0}
 @media(max-width:680px){.km .item{grid-template-columns:70px minmax(0,1fr)}.km .item .kline{grid-column:2}}
-.km .profile{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;overflow-wrap:anywhere}
-.km .profile>strong{font-size:16px;margin-top:8px}
-.km .profile p,.km .profile small{font-size:13px;line-height:1.6}
-.km .products button{display:flex;width:100%;text-align:left;align-items:center;gap:12px;padding:12px 14px;background:transparent;border:0;border-bottom:1px solid var(--k-line);border-radius:0}
-.km .products button:hover{background:#ffffff08}
-.km .products small{display:block;margin-top:3px}
-.km .products button>span:last-child{font-size:21px;color:#ff967b}
-.km .profile button[role=switch]{min-width:60px;border-radius:20px}
-.km .profile button[aria-checked=true]{background:#24403b;color:#80dfc6}
-.km .profile details,.km>details{overflow-wrap:anywhere;color:#adb4c6;font-size:13px}
+.km.row-controls{padding:0;border:0;background:transparent;overflow-wrap:anywhere}
+.km.row-controls .item:first-child{border-top:0}
+.km.row-controls .item{padding:10px 0}
+.km.row-controls .item button{font-size:12px}
+.km>details{overflow-wrap:anywhere;color:var(--muted);font-size:13px}
