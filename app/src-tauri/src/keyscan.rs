@@ -161,7 +161,8 @@ pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:O
                 json.to_string()
             }else{ report.skipped+=1; continue; }
         }else{src.split('\n').map(|l|if relevant(l,tk){l}else{""}).collect::<Vec<_>>().join("\n")};
-        report.files.push((path,owner,fingerprint(&src),on,filtered));
+        let id=fingerprint(&src);
+        report.files.push((path,owner,id,on,filtered));
     }
     if change.is_some()&&report.backup.is_none(){return Err("File changed or missing. Rescan.".into());}
     Ok(report)
