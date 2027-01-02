@@ -58,3 +58,10 @@
 .km.row-controls .item{padding:10px 0}
 .km.row-controls .item button{font-size:12px}
 .km>details{overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+.bind-inventory .bind-row{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.bind-inventory .key-chips{display:flex;align-items:center;gap:6px;max-width:45%;flex-wrap:wrap;justify-content:flex-end;color:var(--muted)}
+.bind-inventory kbd{background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:3px 7px;font-size:12px;font-weight:600;color:var(--text)}
+.bind-inventory .km.row-controls{padding:0 16px 12px}
+.key-files{max-height:300px;overflow:auto}
+.key-files>div{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:12px;border-top:1px solid var(--border)}
+.key-files>div>span{flex:1;min-width:0;user-select:text}

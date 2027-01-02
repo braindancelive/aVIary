@@ -20,7 +20,7 @@ const vk:Record<number,string>={1:'Mouse1',2:'Mouse2',4:'Mouse3',5:'Mouse4',6:'M
 for(let i=48;i<91;i++) if(i<58||i>64)vk[i]=String.fromCharCode(i)
 for(let i=0;i<24;i++)vk[112+i]='F'+(i+1)
 for(let i=0;i<10;i++)vk[96+i]='Num'+i
-export type Binding={mod:string;key:string;action:string;scope:string;path:string;line:number;start:number;raw:string;format:'truekeys'|'named'|'vk'|'reference';off?:boolean}
+export type Binding={owner?:string;hint?:boolean;mod:string;key:string;action:string;scope:string;path:string;line:number;start:number;raw:string;format:'truekeys'|'named'|'vk'|'reference';off?:boolean}
 export function parse(path:string,source:string,mod:string):Binding[]{
  const out:Binding[]=[]
  if(/\.json$/i.test(path)){
@@ -55,7 +55,7 @@ export function parse(path:string,source:string,mod:string):Binding[]{
  }
  const tk=/(^|\/)truekeys\.ini$/i.test(path)
  const hs=/homestead-settings\.tsv$/i.test(path)
- const script=/\.lua[u]?$/i.test(path)
+ const script=/\.(luau?|cpp|cs|rs|h|hpp)$/i.test(path)
  let scope='Global'
  source.split('\n').forEach((line,i)=>{
   const head=line.match(/^\s*\[([^\]:]+)/)
@@ -71,8 +71,11 @@ export function parse(path:string,source:string,mod:string):Binding[]{
    return
   }
   if(script){
-   for(const hit of line.matchAll(/\b(?:is_key_down|is_key_pressed|key_down|key_pressed)\s*\(\s*(0x[\da-f]+|\d+)\s*\)/gi))
-    add(hit[1],'Script input',hit.index+hit[0].indexOf(hit[1]),'reference')
+   const code=line.split(/--|\/\//)[0]
+   for(const hit of code.matchAll(/\b(?:is_?key_?(?:down|pressed|released)|key_?(?:pressed|down|released)|GetAsyncKeyState|GetKeyState)\s*\(\s*["']?((?:VK_)?[a-zA-Z0-9_]+)["']?\s*\)/gi))
+    add(hit[1],'Script input',hit.index+hit[0].lastIndexOf(hit[1]),'reference')
+   const constant=code.match(/\b([a-zA-Z_]\w*(?:_KEY|Key|Hotkey|_BIND)|KEY_\w+)\s*=\s*['"]?(0x[\da-f]+|VK_\w+|F\d{1,2}|[A-Z]|\d{2,3})\b/i)
+   if(constant&&!noise.test(constant[1]))add(constant[2],constant[1],constant.index!+constant[0].lastIndexOf(constant[2]),'reference')
    return
   }
   if(tk){
@@ -84,11 +87,11 @@ export function parse(path:string,source:string,mod:string):Binding[]{
   const h=line.match(/^(\s*["']?([\w. -]+?)["']?\s*(?:=|:|\t)\s*["']?)([\w]+)(["']?\s*,?\s*(?:[#;].*)?)$/)
   if(!h)return
   const field=h[2].trim()
-  if(!/(?:key(?:bind|code)?|hotkey|shortcut|binding)\d*$/i.test(field)&&!/^(?:key|hotkey|bind)(?:_|[A-Z])/.test(field)&&!/^(keys|keybinds|bindings|hotkeys)$/i.test(scope))return
-  if(noise.test(field))return
+  if(!/(?:key(?:bind|code)?|hotkey|shortcut|binding|_bind|_vk)\d*$/i.test(field)&&!/^(?:key|hotkey|bind)(?:_|[A-Z])/.test(field)&&!/^(keys|keybinds|bindings|hotkeys|controls|keyboard|shortcuts|keybindings)$/i.test(scope))return
+  if(noise.test(field)||/^(controls|keyboard)$/i.test(scope)&&/^\d+$/.test(h[3])&&!/key|bind/i.test(field))return
   const number=/^(0x[\da-f]+|\d{2,})$/i.test(h[3])
   const isVK=/^0x/i.test(h[3])||/vk|virtualkey/i.test(field)
-  const readonly=!line.includes('=')||(number&&!isVK)
+  const readonly=/^(controls|keyboard)$/i.test(scope)&&number&&!isVK||!line.includes('=')||(number&&!isVK)
   add(h[3],field,h[1].length,readonly?'reference':number?'vk':'named')
  })
  return out
@@ -110,4 +113,33 @@ export function edit(source:string,b:Binding,to:string,all:Binding[]){
  if(!l||l.slice(b.start,b.start+b.raw.length)!==b.raw)throw Error('Source changed. Rescan.')
  lines[b.line-1]=l.slice(0,b.start)+value+l.slice(b.start+b.raw.length)
  return lines.join('\n')
+}
+
+export type Evidence={hints:Binding[];configs:string[];tag:string}
+export function evidence(mod:string,tag:string,files:[string,string][]):Evidence{
+ const hints:Binding[]=[],configs=new Set<string>()
+ function record(b:Binding){
+  if(hints.length<100&&!hints.some(h=>h.key===b.key&&h.action===b.action))
+   hints.push({...b,path:tag+' / '+b.path,format:'reference',hint:true,line:0})
+ }
+ for(const [path,text] of files){
+  if(!/\.md$/i.test(path)){
+   const config=/\.(ini|cfg|toml|json|conf|tsv)$/i.test(path)
+   const found=parse(path,text,mod)
+   if(config&&found.length)configs.add(path.split('/').pop()!.toLowerCase())
+   found.forEach(record)
+   if(config)continue
+  }
+  for(const file of text.matchAll(/\b([\w.-]+\.(?:ini|toml|cfg|conf|json|tsv))\b/gi))configs.add(file[1].toLowerCase())
+  if(!/\.md$/i.test(path))continue
+  let controls=false
+  for(const line of text.split('\n')){
+   if(/^#/.test(line))controls=/keybind|controls|keyboard|hotkeys|shortcuts/i.test(line)
+   const clean=line.replace(/[*\x60]/g,'').replace(/^\s*(?:[-+|]\s*)?/,'').trim()
+   const hit=clean.match(/^(?:press\s+)?([A-Za-z0-9_]+)\s*(?:\||:|–|—|-|\s+to\s+)\s*([^|]{2,90})/i)
+   const key=hit&&normal(hit[1])
+   if(hit&&key&&(controls||/^press /i.test(clean)))record({mod,key,raw:hit[1],path,line:0,start:0,scope:'README',action:hit[2].trim(),format:'reference'})
+  }
+ }
+ return {hints,configs:[...configs],tag}
 }

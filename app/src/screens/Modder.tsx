@@ -121,7 +121,7 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
       <button className={tab==='watch'?'chip on':'chip'} onClick={()=>setTab('watch')}>Release watch {dev.waiting||''}</button>
       <button className={tab==='settings'?'chip on':'chip'} onClick={()=>setTab('settings')}>Mod Settings</button>
     </div>
-    {tab==='settings'?<ModSettings inventory={bindings=><Workbench setImport={setAdding} bindings={bindings}/>} installed={dev.installed} catalog={dev.catalog}/>:tab==='logs'?<Workbench setImport={setAdding}/>:<>
+    {tab==='settings'?<ModSettings installed={dev.installed} catalog={dev.catalog}/>:tab==='logs'?<Workbench setImport={setAdding}/>:<>
     <section className="panel">
       <h2>Release watch</h2>
       {status && <p role="status">{status}</p>}

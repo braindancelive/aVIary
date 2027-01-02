@@ -4,6 +4,7 @@
 //! `{ kind, detail }`; the UI turns `kind` into one plain sentence and one button.
 
 mod keyscan;
+mod keyrepo;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -2092,6 +2093,7 @@ pub fn run() {
             modder_archive,
             modder_scan,
             modder_keys,
+            modder_key_repo,
             modder_switch,
             modder_folder,
             modder_log,
@@ -2234,7 +2236,30 @@ async fn modder_archive(app:AppState<'_>,id:String,branch:String)->Res<String>{
 }
 
 #[tauri::command]
-async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>) -> Res<keyscan::ResultSet> {
+async fn modder_key_repo(app:AppState<'_>,key:String)->Res<(String,Vec<(String,String)>)>{
+    let app=app.inner().clone();
+    blocking(move ||{
+        let catalog=lock(&app.catalog).clone();
+        let (http,dir,owner,repo,version)={
+            let s=lock(&app.session);
+            let builds=s.builds_offline();
+            let target=s.target(&builds,None)?;
+            let state=s.engine.state(target)?;
+            let m=state.mods.get(&key).ok_or_else(||"Mod no longer installed".to_string())?;
+            let src=s.config.sources.iter().find(|x|x.id==m.source);
+            let pair=match src.map(|x|(&x.kind,x.enabled)){
+                Some((SourceKind::Github{owner,repo,..},true))=>Some((owner.clone(),repo.clone())),
+                Some((_,false))=>None,
+                _=>catalog.as_ref().and_then(|c|c.mods.iter().find(|v|v.key==key)).and_then(|v|aviary_core::validate::github_owner_repo(&v.entry.homepage)),
+            }.ok_or_else(||"No linked GitHub repository".to_string())?;
+            (s.engine.http.clone(),s.dirs.cache().join("key-docs"),pair.0,pair.1,m.version.clone())
+        };
+        keyrepo::inspect(http.as_ref(),&dir,&owner,&repo,&version).map_err(UiError::from)
+    }).await
+}
+
+#[tauri::command]
+async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>, progress: Option<tauri::ipc::Channel<usize>>) -> Res<keyscan::ResultSet> {
     let app = app.inner().clone();
     blocking(move || {
         let _job = lock(&app.job_lock);
@@ -2249,9 +2274,9 @@ async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>) -> Res<
         let mut files = Vec::new();
         for m in state.mods.values() {
             for f in &m.files {
-                files.push((f.path.resolve(&roots), m.name.clone(), m.enabled));
+                files.push((f.path.resolve(&roots), m.key.clone(), m.enabled));
             }
         }
-        keyscan::run(&roots.exe, &roots.mods, files, change).map_err(UiError::from)
+        keyscan::run(&roots.exe, &roots.mods, files, change, |percent| { if let Some(ch)=&progress {let _=ch.send(percent);} }).map_err(UiError::from)
     }).await
 }

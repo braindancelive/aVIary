@@ -51,7 +51,7 @@ function SupportingFiles({paths,openFolder}:{paths:string[];openFolder:(path:str
     </>}
   </div>
 }
-export function Workbench({setImport,bindings}:{bindings?:{render:(name:string)=>React.ReactNode;search:(name:string)=>string};setImport:(value:{file?:string;into?:string})=>void}) {
+export function Workbench({setImport}:{setImport:(value:{file?:string;into?:string})=>void}) {
   const { t }=useTranslation()
   const [debug,setDebug]=useState<{key:string;body:string}|null>(null)
   const flow=useFlow(), toggles=useToggles()
@@ -104,7 +104,7 @@ export function Workbench({setImport,bindings}:{bindings?:{render:(name:string)=
   }
   const counts=rows.filter(r=>['Shared','Conflict','Missing'].includes(r[2]))
   return <div className="workbench">
-    {!bindings?<><section className="panel">
+    <section className="panel">
       <div className="eyebrow">{scan.data?.[0]?'Game running · changes locked':'Installed files'}</div>
       <h2>{mods.filter(m=>m.enabled).length} active mods · {loose.length} unmanaged files</h2>
       <div className="tools">
@@ -121,14 +121,10 @@ export function Workbench({setImport,bindings}:{bindings?:{render:(name:string)=
       <div className="tools"><strong id="modder-log">VISE log</strong><input className="search" placeholder="Filter by name or error" value={term} onChange={e=>setTerm(e.target.value)}/><button className="btn-secondary small" onClick={()=>logs(term)}>Read latest</button></div>
       {log&&<pre>{log}</pre>}
     </section>
-    </>:<div className="tools">
-      <strong>Installed mods</strong>
-      <input className="search" aria-label="Filter mods and bindings" placeholder="Find a mod, action or key" value={filter} onChange={e=>setFilter(e.target.value)}/>
-    </div>}
     <section className="mod-list">
     {mods.map(m=>{
       const files=rows.filter(r=>r[0]===m.key)
-      if(!matches(m.name)&&!(bindings&&matches(bindings.search(m.name)))&&!m.files.some(f=>matches(f.path)))return null
+      if(!matches(m.name)&&!m.files.some(f=>matches(f.path)))return null
       const link='modder.build.'+active+'.'+m.key
       const file=localStorage.getItem(link)
       const entry=catalog?.mods.find(x=>x.key===m.key)?.entry
@@ -148,11 +144,10 @@ export function Workbench({setImport,bindings}:{bindings?:{render:(name:string)=
             <span className="muted small">{m.version} · {files.length} {files.length===1?'component':'components'}{show&&<> · {m.files.length.toLocaleString()} {m.files.length===1?'file':'files'} total · Installed {Number.isNaN(date.getTime())?m.installed_at:date.toLocaleDateString()}</>}</span>
           </button>
           <span className={badge(state)}>{state}</span>
-          <button type="button" className="btn-icon" aria-expanded={show} aria-label={(bindings?'Keybinds for ':'Components for ')+m.name} onClick={()=>setExpanded(old=>show?old.filter(k=>k!==m.key):[...old,m.key])}>{show?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>
+          <button type="button" className="btn-icon" aria-expanded={show} aria-label={'Components for '+m.name} onClick={()=>setExpanded(old=>show?old.filter(k=>k!==m.key):[...old,m.key])}>{show?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>
           <Toggle label={m.name} checked={m.enabled} busy={pending} disabled={locked||!!m.installer} onChange={on=>flow.setEnabled(m.key,m.name,on)}/>
         </div>
-        {show&&bindings&&<div className="wb-body">{bindings.render(m.name)}</div>}
-        {show&&!bindings&&<div className="wb-body">
+        {show&&<div className="wb-body">
         <div className="wb-tree">
         {categories.map(group=>{
           const subset=files.filter(([,path])=>category(path)===group)
@@ -192,7 +187,7 @@ export function Workbench({setImport,bindings}:{bindings?:{render:(name:string)=
         </div>}
       </div>
     })}
-    {!bindings&&categories.map(group=>{
+    {categories.map(group=>{
       const subset=loose.filter(f=>matches(f.path)&&category(f.path)===group)
       if(!subset.length)return null
       return <div key={group} className={'wb-group wb-'+group}>

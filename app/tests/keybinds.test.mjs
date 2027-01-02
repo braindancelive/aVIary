@@ -48,3 +48,20 @@ test('existing mod and source bindings',()=>{
  assert.equal(list.filter(b=>b.format==='named').length,4)
  assert.equal(parse('real_garages_shop_menu.lua','if is_key_pressed(37) then','Real Garages VI')[0].format,'reference')
 })
+import {lookup} from '../src/screens/preferences.ts'
+import {evidence} from '../src/screens/bindings.ts'
+test('resolve package by id or unique component, never generic config alone',()=>{
+ const mods=[{id:'one',name:'First',files:[{path:'plugins/FirstTools.asi'}]},{id:'two',name:'Other',files:[]}]
+ const find=lookup(mods)
+ assert.equal(find('one','mods/unrelated/settings.ini'),mods[0])
+ assert.equal(find('','mods/FirstTools.ini'),mods[0])
+ assert.equal(find('','mods/config.ini'),undefined)
+ assert.equal(safeRole('mods/Vehicles/Real Garages/controls.ini'),true)
+ assert.equal(safeRole('mods/saves/controls.ini'),false)
+})
+test('tagged examples and documentation supply hints only',()=>{
+ const {hints,configs}=evidence('X','v1.0',[['README.md','# Controls\n| F6 | Open menu |\nEdit Nice.ini'],['examples/Nice.ini','[Controls]\nMap=J'],['src/test.cpp','if(GetAsyncKeyState(VK_F2)){}']])
+ assert.deepEqual(hints.map(b=>b.key),['F6','J','F2'])
+ assert.ok(hints.every(b=>b.hint&&b.format==='reference'))
+ assert.ok(configs.includes('nice.ini'))
+})

@@ -1,3 +1,9 @@
+## 0.1.31 · Key discovery
+
+Mod Settings uses its own keybind rows. Expand one to see controls and files. Manage installation switches in Installed & logs. Other files lists unmatched sources. Version 0.1.28 remains deprecated.
+
+Loading reserves half the progress range for local files and half for installed package checks. Local results work offline. For linked public GitHub projects, the desktop client checks tagged source archives for the installed version, with or without a v prefix. Tagged archives up to 12 MiB are cached locally. Only bounded text samples are inspected. No local file contents are uploaded. Documentation and example defaults are hints and do not count as active keys. Missing tags, unsupported code, custom profiles and compiled-only controls can leave gaps.
+
 ## 0.1.30 · Mod keybinds
 
 **0.1.28 is deprecated. Skip that build.** Mod Settings was rebuilt from 0.1.27. Use 0.1.30 or later for the shared Installed & logs list.

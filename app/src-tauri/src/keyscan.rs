@@ -35,12 +35,12 @@ fn config(p: &Path) -> bool {
 }
 
 fn walk(dir:&Path,depth:u8, out:&mut BTreeMap<PathBuf,(String,bool)>,seen:&mut HashSet<PathBuf>, skipped:&mut usize) {
-    if depth==0 || seen.len()>=4096 || out.len()>=4096 { *skipped+=1;return; }
+    if depth==0 || seen.len()>=8192 || out.len()>=16384 { *skipped+=1;return; }
     if !ordinary(dir) || !seen.insert(dir.to_path_buf()){return;}
     let Ok(entries)=fs::read_dir(dir) else { *skipped+=1;return; };
     for e in entries.flatten() {
         let p=e.path();
-        if out.len()>=4096 {*skipped+=1;break;}
+        if out.len()>=16384 {*skipped+=1;break;}
         if !ordinary(&p){continue;}
         if p.is_dir(){
             let name=e.file_name().to_string_lossy().to_ascii_lowercase();
@@ -62,7 +62,7 @@ fn relevant(line:&str,tk:bool)->bool{
     if l.starts_with(['#',';'])||l.starts_with("--")||l.len()>2048{return false;}
     let low=l.to_ascii_lowercase();
     if ["password","apikey","api_key","secret","token","license","private_key"].iter().any(|s|low.contains(*s)){return false;}
-    tk || low.contains("key") || low.contains("bind") || low.contains("shortcut") || low.contains("hotkey") ||
+    tk || low.contains("key") || low.contains("input.") || low.contains("bind") || low.contains("shortcut") || low.contains("hotkey") ||
         (l.contains(['=',':','\t']) && l.len()<160)
 }
 fn change_line(p:&Path,source:&str,c:&Change,tk:bool)->Result<String,String>{
@@ -125,7 +125,7 @@ fn key_json(v:&mut serde_json::Value, binding:bool) {
     }
 }
 
-pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:Option<Change>)->Result<ResultSet,String>{
+pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:Option<Change>,progress:impl Fn(usize))->Result<ResultSet,String>{
     let mut report=ResultSet::default();
     let mut paths=BTreeMap::new();
     let mut seen=HashSet::new();
@@ -161,15 +161,18 @@ pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:O
         let n=p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         if n=="truekeys.ini" || n=="homestead-settings.tsv" {0}
         else if n.contains("bind") || n.contains("key") || n.contains("control"){1}
-        else if n.ends_with(".json"){4}
+        else if n.ends_with(".json") && !n.contains("settings") && !n.contains("config"){4}
         else if n.ends_with(".lua") || n.ends_with(".luau"){3}
         else {2}
     });
-    for (p,(owner,on)) in ordered {
+    let total=ordered.len().max(1);
+    for (i,(p,(owner,on))) in ordered.into_iter().enumerate() {
+        if i%64==0 {progress(i*100/total);}
         let name=p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         if !name.ends_with(".lua") && !name.ends_with(".luau") && name!="homestead-settings.tsv" &&
-          p.components().any(|part|part.as_os_str().to_string_lossy().to_ascii_lowercase().split(['.','-','_',' ']).any(|v|
-            matches!(v,"save"|"saves"|"state"|"setup"|"catalog"|"cache"|"vehicle"|"vehicles"|"parking"|"garages"|"preset"|"presets"|"ownership"|"properties"|"offers"|"inventory"|"progress"|"history"|"database"|"manifest"|"tokens"|"credentials"|"secrets"|"accounts"|"sessions"))){
+          (name.split(['.','-','_',' ']).any(|v|matches!(v,"save"|"saves"|"state"|"catalog"|"cache"|"ownership"|"offers"|"progress"|"history"|"database"|"manifest"|"tokens"|"credentials"|"secrets"|"accounts"|"sessions"))
+           || matches!(name.as_str(),"vehicles.json"|"properties.json"|"inventory.json"|"garages.json"|"parking.json")
+           || p.parent().is_some_and(|parent|parent.components().any(|c|matches!(c.as_os_str().to_string_lossy().to_ascii_lowercase().as_str(),"saves"|"save"|"cache"|"presets")))){
             report.skipped+=1;continue;
         }
         let Some(mut src)=load(&p) else{report.skipped+=1;continue;};
@@ -208,14 +211,15 @@ pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:O
             report.backup=Some(commit(&p,&src,&next)?);
             src=next;
         }
-        if src.len()>remaining {report.skipped+=1;continue;}
-        remaining-=src.len();
+
         let filtered=if path.to_ascii_lowercase().ends_with(".json") {
             if let Ok(mut json)=serde_json::from_str::<serde_json::Value>(src.trim_start_matches('\u{feff}')){
                 key_json(&mut json,false);
                 json.to_string()
             }else{ report.skipped+=1; continue; }
         }else{src.split('\n').map(|l|if relevant(l,tk){l}else{""}).collect::<Vec<_>>().join("\n")};
+        if filtered.len()>remaining {report.skipped+=1;continue;}
+        remaining-=filtered.len();
         let id=fingerprint(&src);
         report.files.push((path,owner,id,on,filtered));
     }
