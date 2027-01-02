@@ -1,3 +1,9 @@
+## 0.1.26 · Mod Settings
+
+Open Modder → Mod Settings → Mod keybinds. Scans the active installation, mod inventory and supported local settings automatically. Use Rescan after an external edit. Select a key to inspect all detected uses, including TrueKeys contexts. Shared keys indicate possible overlaps. Registry claims and the Homestead H default are references.
+
+Close the game before editing. Rebind moves a complete TrueKeys context row or a supported config value. The editor checks the file fingerprint and writes a timestamped backup beside the file. To revert, close the game and restore that backup. Native TrueKeys actions, compiled mods, JSON, save profiles and script references are read-only. A missing key is not proof that the key is free.
+
 Direct GitHub preview • Windows x64
 
 Force Refresh and Watch request release information directly from GitHub. On failure, the previous list remains visible. Watch stages the checked release locally. Installation still requires review. A staged download does not change the installed version.

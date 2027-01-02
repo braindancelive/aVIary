@@ -3,6 +3,7 @@
 //! Every command runs its work on a blocking thread so the window never freezes, and returns errors as
 //! `{ kind, detail }`; the UI turns `kind` into one plain sentence and one button.
 
+mod keyscan;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1915,6 +1916,7 @@ pub fn run() {
             set_source,
             modder_archive,
             modder_scan,
+            modder_keys,
             modder_switch,
             modder_folder,
             modder_log,
@@ -2053,5 +2055,28 @@ async fn modder_archive(app:AppState<'_>,id:String,branch:String)->Res<String>{
             return Err(e.into());
         }
         Ok(file.to_string_lossy().into_owned())
+    }).await
+}
+
+#[tauri::command]
+async fn modder_keys(app: AppState<'_>, change: Option<keyscan::Change>) -> Res<keyscan::ResultSet> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let _job = lock(&app.job_lock);
+        let s = lock(&app.session);
+        let builds = s.builds_offline();
+        let target = s.target(&builds, None)?;
+        if change.is_some() {
+            s.engine.guard(target).map_err(UiError::from)?;
+        }
+        let roots = target.roots();
+        let state = s.engine.state(target)?;
+        let mut files = Vec::new();
+        for m in state.mods.values() {
+            for f in &m.files {
+                files.push((f.path.resolve(&roots), m.name.clone(), m.enabled));
+            }
+        }
+        keyscan::run(&roots.exe, &roots.mods, files, change).map_err(UiError::from)
     }).await
 }

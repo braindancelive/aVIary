@@ -1,3 +1,4 @@
+import { ModSettings } from './ModSettings'
 import { useTranslation } from 'react-i18next'
 import { Plus } from 'lucide-react'
 import { useFolderDrop } from '../hooks/drop'
@@ -88,7 +89,7 @@ export function useModder(installed: Installed | null | undefined, catalog?: Cat
     const timer = window.setInterval(()=>poll.current(), 180000)
     return () => window.clearInterval(timer)
   },[enabled])
-  return { rows, busy, notes, check, toggle, waiting: rows.filter(r=>r.watched && r.update).length, error:sources.error }
+  return { installed, catalog, rows, busy, notes, check, toggle, waiting: rows.filter(r=>r.watched && r.update).length, error:sources.error }
 }
 
 export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:string)=>void}) {
@@ -105,7 +106,7 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
       setStatus('')
     } catch(e){setStatus(toUiError(e).detail)}
   }
-  const [inventory,setInventory]=useState(true)
+  const [tab,setTab]=useState<'logs'|'watch'|'settings'>('logs')
   const [branch,setBranch]=useState('main')
   return <div className="page settings">
     <span className="eyebrow">aVIary · Modder Edition</span>
@@ -116,10 +117,11 @@ export function Modder({dev,open}:{dev:ReturnType<typeof useModder>;open:(key:st
     {adding && <AddMod file={adding.file} into={adding.into} onOpen={open} onClose={()=>setAdding(null)}/>}
 
     <div className="chips">
-      <button className={inventory?'chip on':'chip'} onClick={()=>setInventory(true)}>Installed &amp; logs</button>
-      <button className={!inventory?'chip on':'chip'} onClick={()=>setInventory(false)}>Release watch {dev.waiting||''}</button>
+      <button className={tab==='logs'?'chip on':'chip'} onClick={()=>setTab('logs')}>Installed &amp; logs</button>
+      <button className={tab==='watch'?'chip on':'chip'} onClick={()=>setTab('watch')}>Release watch {dev.waiting||''}</button>
+      <button className={tab==='settings'?'chip on':'chip'} onClick={()=>setTab('settings')}>Mod Settings</button>
     </div>
-    {inventory?<Workbench setImport={setAdding}/>:<>
+    {tab==='settings'?<ModSettings installed={dev.installed} catalog={dev.catalog}/>:tab==='logs'?<Workbench setImport={setAdding}/>:<>
     <section className="panel">
       <h2>Release watch</h2>
       {status && <p role="status">{status}</p>}

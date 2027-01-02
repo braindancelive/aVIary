@@ -1,0 +1,168 @@
+// The renderer supplies a file fingerprint and a proposed key, never a path to write.
+use std::{collections::{BTreeMap, HashSet}, fs, io::{Read, Write}, path::{Path, PathBuf}};
+use aviary_core::crypto::sha256_bytes;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+pub(crate) struct Change {
+    id: String,
+    line: usize,
+    old: String,
+    new: String,
+}
+#[derive(Serialize, Default)]
+pub(crate) struct ResultSet {
+    files: Vec<(String, String, String, bool, String)>,
+    skipped: usize,
+    backup: Option<String>,
+}
+
+fn ordinary(p: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(p) else { return false };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {return false;}
+    }
+    !meta.is_symlink() && (meta.is_file() || meta.is_dir())
+}
+
+fn config(p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    name=="homestead-settings.tsv" || [".ini",".toml",".cfg",".conf",".json",".luau",".lua"].iter().any(|e| name.ends_with(*e))
+}
+
+fn walk(dir:&Path,depth:u8, out:&mut BTreeMap<PathBuf,(String,bool)>,seen:&mut HashSet<PathBuf>, skipped:&mut usize) {
+    if depth==0 || seen.len()>=4096 || out.len()>=4096 { *skipped+=1;return; }
+    if !ordinary(dir) || !seen.insert(dir.to_path_buf()){return;}
+    let Ok(entries)=fs::read_dir(dir) else { *skipped+=1;return; };
+    for e in entries.flatten() {
+        let p=e.path();
+        if out.len()>=4096 {*skipped+=1;break;}
+        if !ordinary(&p){continue;}
+        if p.is_dir(){
+            let name=e.file_name().to_string_lossy().to_ascii_lowercase();
+            if !matches!(name.as_str(),".git"|"node_modules"|"backups"|".aviary"|"cache"|"textures"|"screenshots"|"logs"|"backup"|"assets"|"vendor"){
+                walk(&p,depth-1,out,seen,skipped);
+            }
+        }else if config(&p){out.entry(p).or_insert((String::new(),true));}
+    }
+}
+fn load(p:&Path)->Option<String>{
+    if !ordinary(p)||!p.is_file(){return None;}
+    let mut s=String::new();
+    fs::File::open(p).ok()?.take(1_048_577).read_to_string(&mut s).ok()?;
+    (s.len()<=1_048_576&&!s.contains('\0')).then_some(s)
+}
+fn relevant(line:&str,tk:bool)->bool{
+    let l=line.trim_start_matches('\u{feff}').trim();
+    if l.starts_with('['){return true;}
+    if l.starts_with(['#',';'])||l.starts_with("--")||l.len()>2048{return false;}
+    let low=l.to_ascii_lowercase();
+    if ["password","apikey","api_key","secret","token","license","private_key"].iter().any(|s|low.contains(*s)){return false;}
+    tk || low.contains("key") || low.contains("bind") || low.contains("shortcut") || low.contains("hotkey") ||
+        (l.contains(['=',':','\t']) && l.len()<160)
+}
+fn change_line(p:&Path,source:&str,c:&Change,tk:bool)->Result<String,String>{
+    let fail=||"Unsupported or changed binding. Rescan first.".to_owned();
+    let ext=p.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    if !matches!(ext.as_str(),"ini"|"cfg"|"toml"|"conf") || c.line==0 || [&c.old,&c.new].iter().any(|s|s.is_empty() || s.len()>24 || !s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')){return Err(fail());}
+    let mut lines:Vec<&str>=source.split('\n').collect();
+    let line=*lines.get(c.line-1).ok_or_else(fail)?;
+    let (left,right)=line.split_once('=').ok_or_else(fail)?;
+    let field=left.trim_start_matches('\u{feff}').trim().to_ascii_lowercase();
+    let scope=lines[..c.line-1].iter().rev().map(|l|l.trim_start_matches('\u{feff}').trim()).find(|l|l.starts_with('[')).unwrap_or("").to_ascii_lowercase();
+    if !relevant(line,tk){return Err(fail());}
+    let start=if tk {
+        if field!=c.old.to_ascii_lowercase() || ["[native","[options","[mouse","[groups"].iter().any(|s|scope.starts_with(*s)){return Err(fail());}
+        left.find(&c.old).ok_or_else(fail)?
+    } else {
+        if !(field.contains("key")||field.contains("bind")||field.contains("shortcut")||matches!(scope.as_str(),"[keys]"|"[bindings]"|"[hotkeys]"|"[keybinds]")){return Err(fail());}
+        let raw=right.split([';','#']).next().unwrap_or("").trim().trim_matches(['"','\'']);
+        if raw!=c.old{return Err(fail());}
+        left.len()+1+right.find(raw).ok_or_else(fail)?
+    };
+    let mut result=line.to_owned();
+    result.replace_range(start..start+c.old.len(),&c.new);
+    lines[c.line-1]=&result;
+    Ok(lines.join("\n"))
+}
+fn commit(p:&Path,original:&str,next:&str)->Result<String,String>{
+    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
+    let name=p.file_name().unwrap_or_default().to_string_lossy();
+    let backup=p.with_file_name(format!("{name}.{now}.bak"));
+    let tmp=p.with_file_name(format!("{name}.{now}.tmp"));
+    let write=|path:&Path,s:&str|->std::io::Result<()>{
+        let mut f=fs::OpenOptions::new().create_new(true).write(true).open(path)?;
+        f.write_all(s.as_bytes())?;
+        f.sync_all()
+    };
+    write(&backup,original).map_err(|e|e.to_string())?;
+    write(&tmp,next).map_err(|e|e.to_string())?;
+    if load(&backup).as_deref()!=Some(original)||load(p).as_deref()!=Some(original)||load(&tmp).as_deref()!=Some(next){
+        let _=fs::remove_file(tmp);
+        return Err("File changed before save. Rescan.".into());
+    }
+    fs::rename(&tmp,p).map_err(|e|e.to_string())?;
+    if load(p).as_deref()!=Some(next){return Err(format!("Verify failed. Backup {}",backup.display()));}
+    Ok(backup.display().to_string())
+}
+
+fn key_json(v:&mut serde_json::Value, binding:bool) {
+    match v {
+        serde_json::Value::Object(map) => map.retain(|key, child|{
+            let k=key.to_ascii_lowercase();
+            if ["secret","password","api_key","apikey","token","license"].iter().any(|s|k.contains(*s)){return false;}
+            key_json(child,binding||["key","bind","shortcut","controls"].iter().any(|s|k.contains(*s)));
+            !child.is_null()
+        }),
+        serde_json::Value::Array(items)=>for child in items {key_json(child,binding);},
+        serde_json::Value::String(s) if binding && s.len()<=24=>{},
+        serde_json::Value::Number(n) if binding && n.as_u64().is_some_and(|x|x<=255)=>{},
+        _=>*v=serde_json::Value::Null,
+    }
+}
+
+pub(crate) fn run(exe:&Path,mods:&Path,owned:Vec<(PathBuf,String,bool)>,change:Option<Change>)->Result<ResultSet,String>{
+    let mut report=ResultSet::default();
+    let mut paths=BTreeMap::new();
+    let mut seen=HashSet::new();
+    for (p,name,on) in owned {
+        if config(&p)&&p.is_file(){paths.insert(p,(name,on));}
+    }
+    let mut roots=vec![mods.to_owned(),exe.to_owned()];
+    if exe.file_name().is_some_and(|s|s.to_string_lossy().eq_ignore_ascii_case("bin")) && let Some(base)=exe.parent(){
+        for sub in ["data","saves","config","mods"]{ roots.push(base.join(sub)); }
+    }
+    if let Some(local)=std::env::var_os("LOCALAPPDATA"){
+        let base=PathBuf::from(local).join("larp");
+        if exe.to_string_lossy().to_ascii_lowercase().contains("larp") || exe.join("larp.exe").exists(){
+            roots.push(base.join("mods")); roots.push(base.join("data"));
+        }
+    }
+    for dir in roots {walk(&dir,9,&mut paths,&mut seen,&mut report.skipped);}
+    let mut remaining=24_000_000usize;
+    for (p,(owner,on)) in paths {
+        let Some(mut src)=load(&p) else{report.skipped+=1;continue;};
+        let path=p.to_string_lossy().replace('\\',"/");
+        let tk=path.to_ascii_lowercase().ends_with("/truekeys.ini");
+        let fingerprint=|s:&str|sha256_bytes(format!("{path}\0{s}").as_bytes());
+        if let Some(c)=&change && c.id==fingerprint(&src) && report.backup.is_none(){
+            if !on || !seen.contains(p.parent().unwrap_or(Path::new(""))) {return Err("Outside active folders or disabled".into());}
+            let next=change_line(&p,&src,c,tk)?;
+            report.backup=Some(commit(&p,&src,&next)?);
+            src=next;
+        }
+        if src.len()>remaining {report.skipped+=1;continue;}
+        remaining-=src.len();
+        let filtered=if path.to_ascii_lowercase().ends_with(".json") {
+            if let Ok(mut json)=serde_json::from_str::<serde_json::Value>(&src){
+                key_json(&mut json,false);
+                json.to_string()
+            }else{ report.skipped+=1; continue; }
+        }else{src.split('\n').map(|l|if relevant(l,tk){l}else{""}).collect::<Vec<_>>().join("\n")};
+        report.files.push((path,owner,fingerprint(&src),on,filtered));
+    }
+    if change.is_some()&&report.backup.is_none(){return Err("File changed or missing. Rescan.".into());}
+    Ok(report)
+}
